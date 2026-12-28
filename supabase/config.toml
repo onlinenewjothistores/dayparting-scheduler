@@ -1,0 +1,10 @@
+# Both functions check the caller themselves (@supabase/server), so the platform
+# JWT check is off: the cron call authenticates with a secret key, not a JWT.
+[functions.scheduler]
+verify_jwt = false
+
+[functions.settings]
+verify_jwt = false
+
+[functions.ads]
+verify_jwt = false

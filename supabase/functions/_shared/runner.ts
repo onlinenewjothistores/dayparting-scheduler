@@ -1,0 +1,65 @@
+// Scheduler loop, independent of the database client so it can be tested.
+import { istNow, plan, type CampaignLive, type ScheduleRules, type Snapshot } from './engine.ts'
+
+export interface Job {
+  schedule_id: string
+  user_id: string
+  campaign_id: string
+  campaign_name: string
+  updated_at: string
+  rules: ScheduleRules & { state: 'active' | 'stopping' | 'stopped' | 'ended' }
+  live: CampaignLive
+  snapshot: Snapshot | null
+}
+
+export interface Store {
+  /** Schedules that are active or stopping, optionally for one user. */
+  load(userId?: string): Promise<Job[]>
+  /** Atomic compare-and-set. Returns true if a change was logged. */
+  apply(job: Job, next: NonNullable<ReturnType<typeof plan>>, attempts: number): Promise<boolean>
+  logFailure(job: Job, newBid: number | null, error: string, attempts: number): Promise<void>
+}
+
+export interface RunResult { checked: number; changes: number; failures: number }
+
+export async function runSchedules(
+  store: Store,
+  opts: { userId?: string; now?: Date; maxAttempts?: number; wait?: (ms: number) => Promise<void> } = {},
+): Promise<RunResult> {
+  const maxAttempts = opts.maxAttempts ?? 3
+  const wait = opts.wait ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)))
+  const now = istNow(opts.now)
+  const result: RunResult = { checked: 0, changes: 0, failures: 0 }
+
+  for (let job of await store.load(opts.userId)) {
+    result.checked++
+    let lastError = ''
+    let newBid: number | null = null
+    let done = false
+    for (let attempt = 1; attempt <= maxAttempts && !done; attempt++) {
+      try {
+        if (attempt > 1) {
+          await wait(250 * 2 ** (attempt - 2))
+          // Re-read: another run or the user may have changed it meanwhile.
+          const fresh = (await store.load(job.user_id)).find((j) => j.schedule_id === job.schedule_id)
+          if (!fresh) { done = true; break }
+          job = fresh
+        }
+        const next = plan(job.rules, job.live, job.snapshot, now)
+        if (next) {
+          newBid = next.bid
+          if (await store.apply(job, next, attempt)) result.changes++
+        }
+        done = true
+      } catch (e) {
+        lastError = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e)
+      }
+    }
+    if (!done) {
+      result.failures++
+      // One failing log write must not stop the other campaigns.
+      await store.logFailure(job, newBid, lastError.slice(0, 500), maxAttempts).catch(() => {})
+    }
+  }
+  return result
+}

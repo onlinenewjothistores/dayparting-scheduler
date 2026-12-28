@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+@theme {
+  /* Amazon-style palette: dark navy, orange actions, teal links. */
+  --color-navy-900: #232f3e;
+  --color-navy-800: #2f3d4f;
+  --color-navy-700: #37475a;
+  --color-brand: #007185;
+  --color-accent: #ff9900;
+  --color-accent-dark: #e88b00;
+}
+
+/* Amazon Ember is used only if it is already installed; it is not shipped with the app. */
+body { @apply bg-[#f2f3f3] text-[#0f1111] antialiased; font-family: "Amazon Ember", Arial, "Helvetica Neue", Helvetica, sans-serif; }
+
+@layer components {
+  .card { @apply rounded-lg border border-[#d5d9d9] bg-white p-4 sm:p-5 shadow-[0_1px_1px_rgb(15_17_17/0.08)]; }
+  .badge { @apply inline-block rounded-sm px-2 py-0.5 text-xs font-bold; }
+  .card-title { @apply text-base font-bold; }
+  .label { @apply mb-1 block text-[13px] font-bold; }
+  .input { @apply w-full rounded-[4px] border border-[#888c8c] bg-white px-2.5 py-1.5 text-sm focus:border-brand focus:shadow-[0_0_0_3px_#c8f3fa] focus:outline-none disabled:bg-[#eff1f1]; }
+  .btn { @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#d5d9d9] bg-white px-3.5 py-1.5 text-sm shadow-[0_2px_5px_rgb(213_217_217/0.5)] hover:bg-[#f7fafa] disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply border-[#fcd200] bg-[#ffd814] text-[#0f1111] hover:bg-[#f7ca00]; }
+  .btn-danger { @apply border-[#c40000]/40 text-[#c40000] hover:bg-red-50; }
+  .table { @apply w-full text-left text-[13px] whitespace-nowrap; }
+  .table th { @apply border-y border-[#d5d9d9] bg-[#fafafa] px-3 py-2 font-bold text-[#565959]; }
+  .table tbody tr:hover { @apply bg-[#f7fafa]; }
+  .table td { @apply border-b border-[#e7e7e7] px-3 py-2.5 tabular-nums; }
+}

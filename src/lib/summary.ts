@@ -1,0 +1,49 @@
+import { dayOfWeek, inWindow, type ScheduleRules } from '../../supabase/functions/_shared/engine.ts'
+import type { ReportRow } from './csv.ts'
+import { timeLabel } from './format.ts'
+
+export interface Totals { impressions: number; clicks: number; spend: number; orders: number; sales: number }
+export const zero = (): Totals => ({ impressions: 0, clicks: 0, spend: 0, orders: 0, sales: 0 })
+export function add(t: Totals, r: Totals) {
+  t.impressions += r.impressions; t.clicks += r.clicks; t.spend += r.spend; t.orders += r.orders; t.sales += r.sales
+}
+export const totals = (rows: ReportRow[]) => rows.reduce((t, r) => (add(t, r), t), zero())
+
+/** 7 days (0 = Sun) x 24 hours. Daily rows (no hour) are left out. */
+export function heatmap(rows: ReportRow[]): Totals[][] {
+  const grid = Array.from({ length: 7 }, () => Array.from({ length: 24 }, zero))
+  for (const r of rows) if (r.hour != null) add(grid[dayOfWeek(r.date)][r.hour], r)
+  return grid
+}
+
+export interface SlotRow extends Totals { key: string; date: string; campaign: string; slot: string; order: number }
+
+/** Hourly rows grouped by date, campaign and that campaign's slot. */
+export function slotReport(rows: ReportRow[], rulesFor: (campaign: string) => ScheduleRules): SlotRow[] {
+  const out = new Map<string, SlotRow>()
+  for (const r of rows) {
+    if (r.hour == null) continue
+    const rules = rulesFor(r.campaign_name)
+    const minutes = r.hour * 60
+    let slot = 'Outside slots'
+    let order = 99
+    if (rules.auto_off && inWindow(minutes, rules.off_time, rules.on_time)) {
+      slot = `Off ${timeLabel(rules.off_time)} – ${timeLabel(rules.on_time)}`
+      order = -1
+    } else {
+      const i = rules.slots.findIndex((s) => inWindow(minutes, s.start, s.end))
+      if (i >= 0) {
+        const s = rules.slots[i]
+        const change = s.action === 'none' ? '0%' : `${s.action === 'increase' ? '+' : '−'}${s.percent}%`
+        slot = `${timeLabel(s.start)} – ${timeLabel(s.end)} (${change})`
+        order = i
+      }
+    }
+    const key = `${r.date}|${r.campaign_name}|${slot}`
+    const row = out.get(key) ?? { ...zero(), key, date: r.date, campaign: r.campaign_name, slot, order }
+    add(row, r)
+    out.set(key, row)
+  }
+  return [...out.values()].sort((a, b) =>
+    b.date.localeCompare(a.date) || a.campaign.localeCompare(b.campaign) || a.order - b.order)
+}
