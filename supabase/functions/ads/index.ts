@@ -13,11 +13,17 @@ export default {
     try {
       const body = await req.json()
       const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+      const list = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map((x) => text(x, 80)).filter(Boolean))]
       const input: AdInput = {
-        name: text(body.name, 200), dailyBudget: Number(body.dailyBudget), bid: Number(body.bid),
-        productId: text(body.productId, 100), productIdType: body.productIdType, matchType: body.matchType,
-        startDate: text(body.startDate, 10),
-        keywords: [...new Set((Array.isArray(body.keywords) ? body.keywords : []).map((k: unknown) => text(k, 80)).filter(Boolean))] as string[],
+        name: text(body.name, 200), startDate: text(body.startDate, 10), endDate: text(body.endDate, 10),
+        dailyBudget: Number(body.dailyBudget), targeting: body.targeting, bidStrategy: body.bidStrategy,
+        topOfSearch: Number(body.topOfSearch), restOfSearch: Number(body.restOfSearch), productPages: Number(body.productPages),
+        adGroupName: text(body.adGroupName, 128), bid: Number(body.bid),
+        productIdType: body.productIdType, productIds: list(body.productIds),
+        keywords: (Array.isArray(body.keywords) ? body.keywords : []).map((k: { text?: unknown; matchType?: unknown; bid?: unknown }) => ({
+          text: text(k?.text, 80), matchType: k?.matchType, bid: Number(k?.bid),
+        })),
+        negativeKeywords: list(body.negativeKeywords), negativeMatchType: body.negativeMatchType,
       }
       const problems = validateAd(input, istNow().date)
       if (problems.length) return fail(problems.join(' '))
@@ -37,7 +43,7 @@ export default {
       await db.from('activity_log').insert({
         user_id: userId, campaign_name: input.name, new_bid: input.bid,
         note: result.campaignId
-          ? `Created on Amazon, paused. Campaign ID ${result.campaignId}, ${result.keywords} keyword(s)`
+          ? `Created on Amazon, paused. Campaign ID ${result.campaignId}: ${result.ads} product(s), ${result.keywords} keyword(s), ${result.negatives} negative(s)`
           : 'Ad was not created on Amazon',
         status: result.ok ? 'success' : 'failed', error: result.errors.join(' | ').slice(0, 500) || null,
       })

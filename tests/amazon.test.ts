@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { createAd, testConnection, validateAd, type AdInput, type Credentials } from '../supabase/functions/_shared/amazon.ts'
 
 const creds: Credentials = { region: 'EU', clientId: 'cid', clientSecret: 'sec', refreshToken: 'ref', profileId: '111' }
-const input: AdInput = { name: 'N', dailyBudget: 500, bid: 10, productId: 'SKU1', productIdType: 'SKU', keywords: ['a', 'b'], matchType: 'EXACT', startDate: '2026-12-29' }
+const input: AdInput = {
+  name: 'N', startDate: '2026-12-29', endDate: '', dailyBudget: 500, targeting: 'MANUAL', bidStrategy: 'SALES_DOWN_ONLY',
+  topOfSearch: 0, restOfSearch: 0, productPages: 0, adGroupName: 'G', bid: 10, productIdType: 'SKU', productIds: ['SKU1'],
+  keywords: [{ text: 'a', matchType: 'EXACT', bid: 10 }, { text: 'b', matchType: 'BROAD', bid: 8 }],
+  negativeKeywords: [], negativeMatchType: 'EXACT',
+}
 
 function fake(replies: Record<string, unknown>) {
   const calls: { url: string; body: any; headers: any }[] = []
@@ -26,11 +31,25 @@ describe('Amazon Ads calls', () => {
   it('creates a paused campaign in India, then group, ad and keywords', async () => {
     const { http, calls } = fake(replies)
     const r = await createAd(creds, input, http, new Date('2026-12-28T10:00:00Z'))
-    expect(r).toMatchObject({ ok: true, campaignId: 'C1', adGroupId: 'G1', adId: 'A1', keywords: 2 })
+    expect(r).toMatchObject({ ok: true, campaignId: 'C1', adGroupId: 'G1', ads: 1, keywords: 2 })
     expect(calls[1].url).toBe('https://advertising-api-eu.amazon.com/adsApi/v1/create/campaigns')
     expect(calls[1].body.campaigns[0]).toMatchObject({ state: 'PAUSED', countries: ['IN'], startDateTime: '2026-12-28T18:30:00Z' })
     expect(calls[1].headers['Amazon-Advertising-API-Scope']).toBe('111')
     expect(calls).toHaveLength(5)
+  })
+  it('sends bidding, placements, end date and negatives; auto sends no keywords', async () => {
+    const { http, calls } = fake({ ...replies, '/create/targets': { success: [{ index: 0 }] } })
+    const r = await createAd(creds, {
+      ...input, targeting: 'AUTO', endDate: '2027-01-31', topOfSearch: 50, negativeKeywords: ['free'],
+    }, http, new Date('2026-12-28T10:00:00Z'))
+    expect(r).toMatchObject({ ok: true, keywords: 0, negatives: 1 })
+    expect(calls[1].body.campaigns[0]).toMatchObject({
+      autoCreationSettings: { autoCreateTargets: true }, endDateTime: '2027-01-31T18:29:59Z',
+      optimizations: { bidSettings: { bidStrategy: 'SALES_DOWN_ONLY', bidAdjustments: { placementBidAdjustments: [{ placement: 'TOP_OF_SEARCH', percentage: 50 }] } } },
+    })
+    const sent = calls[4].body.targets[0]
+    expect(sent).toMatchObject({ negative: true, adGroupId: 'G1' })
+    expect(sent.bid).toBeUndefined()
   })
   it('stops after a rejected campaign and reports why, without retrying', async () => {
     const { http, calls } = fake({ ...replies, '/create/campaigns': { error: [{ index: 0, errors: [{ message: 'Budget too low' }] }] } })
@@ -46,5 +65,6 @@ describe('Amazon Ads calls', () => {
   it('validates input', () => {
     expect(validateAd(input, '2026-12-28')).toEqual([])
     expect(validateAd({ ...input, keywords: [], startDate: '2026-01-01' }, '2026-12-28')).toHaveLength(2)
+    expect(validateAd({ ...input, targeting: 'AUTO', keywords: [] }, '2026-12-28')).toEqual([])
   })
 })
