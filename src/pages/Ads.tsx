@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import AmazonCampaigns from '../components/AmazonCampaigns.tsx'
 import AddCampaign from '../components/AddCampaign.tsx'
 import CreateAd from '../components/CreateAd.tsx'
 import Icon from '../components/Icon.tsx'
@@ -30,6 +31,7 @@ export default function Ads() {
           {adding ? 'Cancel' : <><Icon name="plus" className="size-4" /> Add existing campaign</>}
         </button>
       </PageHeader>
+      <AmazonCampaigns />
       <CreateAd onCreated={state.reload} />
       {state.error && <Notice kind="error">{state.error}</Notice>}
       {adding && <AddCampaign onAdded={() => { setAdding(false); state.reload() }} />}

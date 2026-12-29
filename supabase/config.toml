@@ -8,3 +8,6 @@ verify_jwt = false
 
 [functions.ads]
 verify_jwt = false
+
+[functions.campaigns]
+verify_jwt = false

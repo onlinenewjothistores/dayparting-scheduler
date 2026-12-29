@@ -3,7 +3,7 @@
 export type Region = 'NA' | 'EU' | 'FE'
 type Fetch = typeof fetch
 
-const API: Record<Region, string> = {
+export const API: Record<Region, string> = {
   NA: 'https://advertising-api.amazon.com',
   EU: 'https://advertising-api-eu.amazon.com', // India is here
   FE: 'https://advertising-api-fe.amazon.com',
@@ -18,7 +18,7 @@ export interface Credentials {
   region: Region; clientId: string; clientSecret: string; refreshToken: string; profileId: string
 }
 
-async function accessToken(c: Credentials, http: Fetch): Promise<string> {
+export async function accessToken(c: Credentials, http: Fetch): Promise<string> {
   const res = await http(TOKEN[c.region], {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
@@ -33,7 +33,7 @@ async function accessToken(c: Credentials, http: Fetch): Promise<string> {
   return data.access_token
 }
 
-const headers = (c: Credentials, token: string, scope: boolean): Record<string, string> => ({
+export const headers = (c: Credentials, token: string, scope: boolean): Record<string, string> => ({
   'Amazon-Advertising-API-ClientId': c.clientId,
   Authorization: `Bearer ${token}`,
   ...(scope ? { 'Amazon-Advertising-API-Scope': c.profileId, 'Content-Type': 'application/json' } : {}),

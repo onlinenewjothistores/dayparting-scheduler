@@ -24,9 +24,9 @@ export default function Activity() {
 
   return (
     <>
-      <PageHeader title="History" subtitle="Bid and status changes made by the scheduler">
+      <PageHeader title="History" subtitle="Changes made by you and by the scheduler">
         <select className="input w-auto" value={status} onChange={(e) => { setStatus(e.target.value); setPage(0) }} aria-label="Status">
-          <option value="">All statuses</option><option value="simulated">Simulated</option><option value="failed">Failed</option>
+          <option value="">All statuses</option><option value="simulated">Simulated</option><option value="success">Success</option><option value="failed">Failed</option>
         </select>
         <button className="btn" onClick={log.reload}>Refresh</button>
       </PageHeader>
