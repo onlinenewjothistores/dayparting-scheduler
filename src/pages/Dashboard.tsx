@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import BidBar from '../components/BidBar.tsx'
 import Icon, { type IconName } from '../components/Icon.tsx'
 import CreateAd from '../components/CreateAd.tsx'
+import SyncAll from '../components/SyncAll.tsx'
 import Trend from '../components/Trend.tsx'
 import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
 import { loadCampaigns, loadReport, loadSchedules } from '../lib/data.ts'
@@ -70,6 +71,7 @@ export default function Dashboard() {
       </PageHeader>
       {(report.error || lists.error) && <Notice kind="error">{report.error || lists.error}</Notice>}
 
+      <SyncAll onData={() => { report.reload(); lists.reload() }} />
       <CreateAd onCreated={lists.reload} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">

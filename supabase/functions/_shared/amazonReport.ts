@@ -1,0 +1,100 @@
+// Amazon Ads Reporting API v1: campaign performance by day or by hour. Read only.
+import { accessToken, API, headers, type Credentials } from './amazon.ts'
+
+type Fetch = typeof fetch
+export type Grain = 'daily' | 'hourly'
+export interface PerfRow {
+  date: string; hour: number | null; campaign_name: string
+  impressions: number; clicks: number; spend: number; orders: number; sales: number
+}
+
+const FIELDS = ['campaign.id', 'campaign.name', 'budgetCurrency.value', 'metric.impressions', 'metric.clicks', 'metric.totalCost', 'metric.purchases', 'metric.sales']
+
+async function call(c: Credentials, http: Fetch, token: string, path: string, body: object) {
+  const res = await http(`${API[c.region]}/adsApi/v1/${path}`, {
+    method: 'POST',
+    headers: { 'Amazon-Ads-ClientId': c.clientId, Authorization: headers(c, token, false).Authorization, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data)
+    throw new Error(`Amazon refused the report request (${res.status}): ${data?.message ?? data?.code ?? 'unknown error'}`)
+  // deno-lint-ignore no-explicit-any
+  const failed = (data.error ?? []).flatMap((e: any) => e.errors ?? []).map((e: any) => e.message ?? e.code)
+  if (failed.length) throw new Error(`Amazon refused the report: ${failed.join(' | ')}`)
+  return data
+}
+
+/** Reports are addressed by advertiser account, which is looked up from the profile. */
+async function accountId(c: Credentials, http: Fetch, token: string): Promise<string> {
+  let nextToken: string | undefined
+  for (let page = 0; page < 20; page++) {
+    const data = await call(c, http, token, 'query/advertiserAccounts', nextToken ? { nextToken } : {})
+    // deno-lint-ignore no-explicit-any
+    const mine = (data.advertiserAccounts ?? []).find((a: any) => a.alternateIds?.some((i: any) => String(i.profileId) === c.profileId))
+    if (mine) return mine.advertiserAccountId
+    nextToken = data.nextToken
+    if (!nextToken) break
+  }
+  throw new Error('Amazon did not list an advertiser account for this Profile ID')
+}
+
+export async function startReport(c: Credentials, grain: Grain, startDate: string, endDate: string, http: Fetch = fetch): Promise<string> {
+  const token = await accessToken(c, http)
+  const data = await call(c, http, token, 'create/reports', {
+    accessRequestedAccounts: [{ advertiserAccountId: await accountId(c, http, token) }],
+    reports: [{
+      format: 'GZIP_JSON',
+      periods: [{ datePeriod: { startDate, endDate } }],
+      query: { fields: ['date.value', ...(grain === 'hourly' ? ['hour.value'] : []), ...FIELDS] },
+    }],
+  })
+  const id = data.success?.[0]?.report?.reportId
+  if (!id) throw new Error('Amazon did not return a report ID')
+  return id
+}
+
+export async function readReport(c: Credentials, reportId: string, grain: Grain, http: Fetch = fetch):
+  Promise<{ status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'; reason?: string; rows?: PerfRow[] }> {
+  const token = await accessToken(c, http)
+  const data = await call(c, http, token, 'retrieve/reports', { reportIds: [reportId] })
+  const report = data.success?.[0]?.report
+  if (!report) throw new Error('Amazon could not find that report')
+  if (report.status !== 'COMPLETED') return { status: report.status, reason: report.failureReason ?? report.failureCode }
+  const raw: Record<string, unknown>[] = []
+  for (const part of report.completedReportParts ?? []) {
+    const res = await http(part.url)
+    if (!res.ok || !res.body) throw new Error(`Could not download the report (${res.status})`)
+    const text = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text()
+    for (const row of parseJson(text)) raw.push(row)
+  }
+  return { status: 'COMPLETED', rows: toRows(raw, grain) }
+}
+
+/** A JSON array, or one JSON object per line. */
+function parseJson(text: string): Record<string, unknown>[] {
+  const t = text.trim()
+  if (!t) return []
+  if (t.startsWith('[')) return JSON.parse(t)
+  return t.split('\n').map((line) => JSON.parse(line))
+}
+
+/** One row per date, hour and campaign name, which is how the app stores them. */
+export function toRows(raw: Record<string, unknown>[], grain: Grain): PerfRow[] {
+  const out = new Map<string, PerfRow>()
+  for (const r of raw) {
+    const date = String(r['date.value'] ?? '').slice(0, 10)
+    const name = String(r['campaign.name'] ?? '')
+    const hour = grain === 'hourly' ? parseInt(String(r['hour.value']), 10) : null
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !name || (hour !== null && !(hour >= 0 && hour <= 23)))
+      throw new Error(`Amazon sent a report row in an unexpected format: ${JSON.stringify(r).slice(0, 300)}`)
+    const key = `${date}|${hour}|${name}`
+    const row = out.get(key) ?? { date, hour, campaign_name: name, impressions: 0, clicks: 0, spend: 0, orders: 0, sales: 0 }
+    const n = (field: string) => Number(r[`metric.${field}`] ?? 0) || 0
+    row.impressions += n('impressions'); row.clicks += n('clicks'); row.orders += n('purchases')
+    row.spend = Math.round((row.spend + n('totalCost')) * 100) / 100
+    row.sales = Math.round((row.sales + n('sales')) * 100) / 100
+    out.set(key, row)
+  }
+  return [...out.values()]
+}

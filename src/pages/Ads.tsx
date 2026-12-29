@@ -4,6 +4,7 @@ import AmazonCampaigns from '../components/AmazonCampaigns.tsx'
 import AddCampaign from '../components/AddCampaign.tsx'
 import CreateAd from '../components/CreateAd.tsx'
 import Icon from '../components/Icon.tsx'
+import SyncAll from '../components/SyncAll.tsx'
 import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
 import { loadCampaigns, loadReport, loadSchedules } from '../lib/data.ts'
 import { acos, addDays, inr, pct, today } from '../lib/format.ts'
@@ -31,6 +32,7 @@ export default function Ads() {
           {adding ? 'Cancel' : <><Icon name="plus" className="size-4" /> Add existing campaign</>}
         </button>
       </PageHeader>
+      <SyncAll onData={state.reload} />
       <AmazonCampaigns />
       <CreateAd onCreated={state.reload} />
       {state.error && <Notice kind="error">{state.error}</Notice>}

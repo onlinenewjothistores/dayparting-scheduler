@@ -123,7 +123,7 @@ export default function AmazonCampaigns() {
           <p className="text-sm text-slate-600">Sponsored Products, read live from your account. Edits here change your real ads.</p>
         </div>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => { setOpen(''); setDetails(undefined); run(fetchList) }}>
-          {busy && !campaigns ? 'Loading…' : campaigns ? 'Sync again' : 'Sync from Amazon'}
+          {busy && !campaigns ? 'Loading…' : campaigns ? 'Reload' : 'Show campaigns'}
         </button>
       </div>
       {message && <div className="mt-3"><Notice kind={message.kind}>{message.text}</Notice></div>}

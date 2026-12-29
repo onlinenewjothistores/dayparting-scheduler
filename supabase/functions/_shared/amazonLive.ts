@@ -54,6 +54,14 @@ export async function connect(c: Credentials, http: Fetch = fetch) {
   const only = (id: string) => ({ include: [id] })
 
   return {
+    /** Default bid of each campaign's first ad group. */
+    async defaultBids(): Promise<Map<string, number>> {
+      const out = new Map<string, number>()
+      for (const g of await query('adGroups', { stateFilter: { include: ['ENABLED', 'PAUSED'] } }))
+        if (g.bid?.defaultBid && !out.has(g.campaignId)) out.set(g.campaignId, g.bid.defaultBid)
+      return out
+    },
+
     async campaigns(): Promise<LiveCampaign[]> {
       return (await query('campaigns', { stateFilter: { include: ['ENABLED', 'PAUSED'] } })).map(toCampaign)
     },
