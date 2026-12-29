@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase.ts'
+import ProfileSwitcher from './ProfileSwitcher.tsx'
 import Icon, { type IconName } from './Icon.tsx'
 import { Powered } from './ui.tsx'
 
@@ -24,6 +25,7 @@ export default function Layout({ email }: { email: string }) {
           <p className="hidden text-xs text-slate-300 sm:block">Sponsored Products</p>
         </div>
         <div className="ml-auto flex items-center gap-3">
+          <ProfileSwitcher />
           <span className="hidden text-xs text-slate-300 md:block">₹ INR · IST (Asia/Kolkata)</span>
           <span className="hidden text-right leading-tight sm:block" title={email}>
             <span className="block text-[11px] text-slate-300">Signed in as</span>

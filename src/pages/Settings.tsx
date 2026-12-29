@@ -1,3 +1,5 @@
+import LoginCard from '../components/LoginCard.tsx'
+import ProfilesCard from '../components/ProfilesCard.tsx'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Notice, PageHeader, PasswordInput, useLoad } from '../components/ui.tsx'
 import { callFunction, supabase } from '../lib/supabase.ts'
@@ -79,6 +81,8 @@ export default function Settings() {
             <button type="button" className="btn btn-danger" disabled={busy} onClick={clear}>Delete secrets</button>}
         </div>
       </form>
+      <ProfilesCard />
+      <LoginCard />
     </>
   )
 }

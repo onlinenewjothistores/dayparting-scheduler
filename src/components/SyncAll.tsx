@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { Grain, PerfRow } from '../../supabase/functions/_shared/amazonReport.ts'
 import { importRows } from '../lib/data.ts'
+import { loadProfiles, saveMeta } from '../lib/profiles.ts'
 import { callFunction } from '../lib/supabase.ts'
 import { Notice } from './ui.tsx'
 
@@ -10,6 +11,8 @@ let status: Status = { busy: false, done: 0, text: '' }
 const listeners = new Set<() => void>()
 const set = (next: Partial<Status>) => { status = { ...status, ...next }; listeners.forEach((l) => l()) }
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
+
+export const useSyncBusy = () => useSyncExternalStore(subscribe, () => status.busy)
 
 async function report(grain: Grain, label: string): Promise<number> {
   set({ text: `Asking Amazon for ${label}…` })
@@ -42,6 +45,14 @@ async function syncAll() {
   set({ busy: true, kind: undefined, text: 'Reading campaigns…' })
   let campaigns = ''
   try {
+    const { current, synced, profiles } = await loadProfiles()
+    // Saved pages hold one set of data, so a different profile would be mixed into it.
+    const mixes = synced ? synced !== current : profiles.length > 1
+    if (mixes && !confirm('The data saved in this app may be from another profile.\n\nSync all will ADD this profile to it, so Dashboard and Reports will show both together.\n\nContinue?')) {
+      set({ busy: false, text: '' })
+      return
+    }
+    await saveMeta({ synced_profile: current })
     const c = await callFunction<{ total: number }>('campaigns', { action: 'sync' })
     campaigns = `${c.total} campaigns copied. `
     set({ done: status.done + 1 })
