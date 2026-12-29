@@ -38,7 +38,8 @@ export default {
       if (body.action === 'sync') {
         // Copies campaigns into this app so they appear on every page. Nothing is sent to Amazon.
         const [live, bids] = await Promise.all([amazon.campaigns(), amazon.defaultBids()])
-        const { data: existing, error } = await db.from('campaigns').select('id, name, schedules(state)').eq('user_id', userId)
+        const { data: existing, error } = await db.from('campaigns').select('id, name, schedules(state)')
+          .eq('user_id', userId).eq('profile_id', credentials.profileId)
         if (error) throw error
         let added = 0, updated = 0
         for (const c of live) {
@@ -50,7 +51,7 @@ export default {
           // deno-lint-ignore no-explicit-any
           const mine = existing.find((e: any) => e.name === c.name)
           if (!mine) {
-            const { error } = await db.from('campaigns').insert({ user_id: userId, name: c.name.slice(0, 200), ...values })
+            const { error } = await db.from('campaigns').insert({ user_id: userId, profile_id: credentials.profileId, name: c.name.slice(0, 200), ...values })
             if (error && error.code !== '23505') throw error
             added++
           } else if (![mine.schedules].flat().filter(Boolean).length) {

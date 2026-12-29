@@ -28,11 +28,11 @@ export default {
       const problems = validateAd(input, istNow().date)
       if (problems.length) return fail(problems.join(' '))
 
-      const { data: existing } = await db.from('campaigns').select('id').eq('user_id', userId).eq('name', input.name)
-      if (existing?.length) return fail('A campaign with this name already exists.')
-
       const { credentials, missing } = await loadCredentials(db, userId)
       if (!credentials) return fail(`Add your Amazon API details in Settings first. Missing: ${missing.join(', ')}.`)
+      const { data: existing } = await db.from('campaigns').select('id')
+        .eq('user_id', userId).eq('profile_id', credentials.profileId).eq('name', input.name)
+      if (existing?.length) return fail('A campaign with this name already exists.')
 
       const result = await createAd(credentials, input)
       if (result.campaignId) {

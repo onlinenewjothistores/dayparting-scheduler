@@ -69,6 +69,7 @@ beforeAll(async () => {
   await db.exec(STUBS)
   await db.exec(readFileSync('supabase/migrations/001_schema.sql', 'utf8').replace(/create extension[^;]+;/, ''))
   await db.exec(readFileSync('supabase/migrations/002_amazon_api.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/003_profiles.sql', 'utf8'))
   await db.exec(`insert into auth.users values ('${A}'), ('${B}')`)
   const [c] = await as<{ id: string }>('authenticated', A, `insert into campaigns (name,bid,daily_budget) values ('One',7,300) returning id`)
   await as('authenticated', A, `insert into schedules (campaign_id,start_date,end_date,slots) values ($1,'2026-12-01','2026-12-31',$2)`,
@@ -145,5 +146,30 @@ describe('database', () => {
     expect(await as('authenticated', A, 'select hour from report_rows')).toEqual([{ hour: 5 }])
     expect(await as('authenticated', A, `select source from campaigns where name='FromCSV'`)).toEqual([{ source: 'csv' }])
     expect(await as('authenticated', B, 'select * from report_rows')).toEqual([])
+  })
+})
+
+describe('two Amazon profiles', () => {
+  const C = '00000000-0000-0000-0000-00000000000c'
+  const row = JSON.stringify([{ date: '2026-12-28', hour: null, campaign_name: 'Same', impressions: 1, clicks: 1, spend: 1, orders: 0, sales: 0 }])
+  const use = (p: string) => db.query('update amazon_settings set profile_id=$1 where user_id=$2', [p, C])
+  const seen = async () => (await as<{ c: number; r: number; s: number }>('authenticated', C,
+    'select (select count(*)::int from campaigns) c, (select count(*)::int from report_rows) r, (select count(*)::int from schedules) s'))[0]
+
+  it('keeps campaigns, reports and schedules apart', async () => {
+    await db.query('insert into auth.users values ($1)', [C])
+    await db.query("insert into amazon_settings (user_id, profile_id) values ($1, '111')", [C])
+    await as('authenticated', C, 'select import_report($1::jsonb)', [row])
+    const [mine] = await as<{ id: string }>('authenticated', C, 'select id from campaigns')
+    await as('authenticated', C, "insert into schedules (campaign_id,start_date,end_date) values ($1,'2026-12-01','2026-12-31')", [mine.id])
+
+    await use('222')
+    expect(await seen()).toEqual({ c: 0, r: 0, s: 0 })
+    await as('authenticated', C, 'select import_report($1::jsonb)', [row])
+    expect(await seen()).toEqual({ c: 1, r: 1, s: 0 })
+    await expect(as('authenticated', C, "insert into schedules (campaign_id,start_date,end_date) values ($1,'2026-12-01','2026-12-31')", [mine.id])).rejects.toThrow()
+
+    await use('111')
+    expect(await seen()).toEqual({ c: 1, r: 1, s: 1 })
   })
 })

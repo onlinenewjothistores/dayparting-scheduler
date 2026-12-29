@@ -12,10 +12,10 @@ export async function loadProfiles() {
   const saved: Profile[] = Array.isArray(meta.profiles) ? meta.profiles : []
   const current: string = settings?.profile_id ?? ''
   const profiles = current && !saved.some((p) => p.id === current) ? [{ id: current, name: current }, ...saved] : saved
-  return { profiles, current, settings, synced: meta.synced_profile as string | undefined }
+  return { profiles, current, settings }
 }
 
-export async function saveMeta(data: { profiles?: Profile[]; synced_profile?: string }) {
+export async function saveMeta(data: { profiles?: Profile[] }) {
   const { error } = await supabase.auth.updateUser({ data })
   if (error) throw new Error(error.message)
 }

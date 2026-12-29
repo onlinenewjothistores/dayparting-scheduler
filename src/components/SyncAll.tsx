@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { Grain, PerfRow } from '../../supabase/functions/_shared/amazonReport.ts'
 import { importRows } from '../lib/data.ts'
-import { loadProfiles, saveMeta } from '../lib/profiles.ts'
+import { loadProfiles } from '../lib/profiles.ts'
 import { callFunction } from '../lib/supabase.ts'
 import { Notice } from './ui.tsx'
 
@@ -14,7 +14,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 
 export const useSyncBusy = () => useSyncExternalStore(subscribe, () => status.busy)
 
-async function report(grain: Grain, label: string): Promise<number> {
+async function report(grain: Grain, label: string, profile: string): Promise<number> {
   set({ text: `Asking Amazon for ${label}…` })
   const { reportId } = await callFunction<{ reportId: string }>('campaigns', { action: 'report-start', grain })
   const started = Date.now()
@@ -33,6 +33,8 @@ async function report(grain: Grain, label: string): Promise<number> {
     if (r.status === 'FAILED') throw new Error(`Amazon could not prepare ${label}: ${r.reason ?? 'no reason given'}`)
     if (r.status === 'COMPLETED') {
       set({ text: `Saving ${label}…` })
+      // Rows are filed under the profile in use, which another tab could have changed.
+      if ((await loadProfiles()).current !== profile) throw new Error('The profile was switched during the sync. Run Sync all again.')
       if (r.rows?.length) await importRows(r.rows)
       return r.rows?.length ?? 0
     }
@@ -45,20 +47,13 @@ async function syncAll() {
   set({ busy: true, kind: undefined, text: 'Reading campaigns…' })
   let campaigns = ''
   try {
-    const { current, synced, profiles } = await loadProfiles()
-    // Saved pages hold one set of data, so a different profile would be mixed into it.
-    const mixes = synced ? synced !== current : profiles.length > 1
-    if (mixes && !confirm('The data saved in this app may be from another profile.\n\nSync all will ADD this profile to it, so Dashboard and Reports will show both together.\n\nContinue?')) {
-      set({ busy: false, text: '' })
-      return
-    }
-    await saveMeta({ synced_profile: current })
+    const { current } = await loadProfiles()
     const c = await callFunction<{ total: number }>('campaigns', { action: 'sync' })
     campaigns = `${c.total} campaigns copied. `
     set({ done: status.done + 1 })
-    const hourly = await report('hourly', 'the last 14 days by hour')
+    const hourly = await report('hourly', 'the last 14 days by hour', current)
     set({ done: status.done + 1 })
-    const daily = await report('daily', 'the 46 days before that')
+    const daily = await report('daily', 'the 46 days before that', current)
     set({ done: status.done + 1, kind: 'ok', text: `Synced. ${campaigns}${hourly + daily} performance rows saved.` })
   } catch (e) {
     set({ kind: 'error', text: `${campaigns}${(e as Error).message}` })

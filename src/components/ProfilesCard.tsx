@@ -29,7 +29,7 @@ export default function ProfilesCard() {
   return (
     <div className="card mt-4 max-w-xl space-y-3">
       <h2 className="card-title">Profiles</h2>
-      <p className="text-sm text-slate-600">Add each Profile ID once, then switch from the top bar. All use the keys above.</p>
+      <p className="text-sm text-slate-600">Add each Profile ID once, then switch from the top bar. All use the keys above. Each profile has its own saved data.</p>
       {(error || state.error) && <Notice kind="error">{error || state.error}</Notice>}
       <ul className="divide-y divide-[#e7e7e7] text-sm">
         {profiles.map((p) => (
