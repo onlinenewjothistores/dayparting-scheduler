@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
+import { Notice, PageHeader, PasswordInput, useLoad } from '../components/ui.tsx'
 import { callFunction, supabase } from '../lib/supabase.ts'
 
 export default function Settings() {
@@ -50,7 +50,7 @@ export default function Settings() {
 
   const secretField = (label: string, value: string, set: (v: string) => void, saved: boolean) => (
     <label className="block"><span className="label">{label} {saved && <span className="text-emerald-700">(saved)</span>}</span>
-      <input className="input" type="password" autoComplete="new-password" value={value} onChange={(e) => set(e.target.value)}
+      <PasswordInput aria-label={label} autoComplete="new-password" value={value} onChange={(e) => set(e.target.value)}
         placeholder={saved ? 'Leave blank to keep the saved value' : ''} /></label>
   )
 

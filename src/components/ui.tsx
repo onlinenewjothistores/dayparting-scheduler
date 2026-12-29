@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import Icon from './Icon.tsx'
 
 export const Powered = ({ className = '' }: { className?: string }) => (
   <p className={`text-xs ${className}`}>Powered by NEW JOTHI STORE LLP</p>
@@ -22,6 +23,20 @@ export function Notice({ kind = 'info', children }: { kind?: 'info' | 'error' | 
     ok: 'border-emerald-200 bg-emerald-50 text-emerald-900', warn: 'border-amber-200 bg-amber-50 text-amber-900',
   }[kind]
   return <div role={kind === 'error' ? 'alert' : 'status'} className={`mb-4 rounded-lg border px-3 py-2 text-sm ${tone}`}>{children}</div>
+}
+
+/** Password input with an eye button that shows or hides what was typed. */
+export function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  const [show, setShow] = useState(false)
+  return (
+    <span className="relative block">
+      <input {...props} className="input pr-10!" type={show ? 'text' : 'password'} autoCapitalize="none" spellCheck={false} />
+      <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide password' : 'Show password'}
+        className="absolute inset-y-0 right-0 flex cursor-pointer items-center px-3 text-slate-500 hover:text-slate-800">
+        <Icon name={show ? 'eyeOff' : 'eye'} className="size-4" />
+      </button>
+    </span>
+  )
 }
 
 /** Load data, with loading/error state and a reload(). */

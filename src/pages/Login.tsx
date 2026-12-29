@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import Icon from '../components/Icon.tsx'
-import { Notice, Powered } from '../components/ui.tsx'
+import { Notice, PasswordInput, Powered } from '../components/ui.tsx'
 import { supabase } from '../lib/supabase.ts'
 
 export default function Login() {
@@ -29,7 +29,7 @@ export default function Login() {
         <label className="block"><span className="label">Username</span>
           <input className="input" name="email" type="text" autoCapitalize="none" autoComplete="username" required /></label>
         <label className="block"><span className="label">Password</span>
-          <input className="input" name="password" type="password" autoComplete="current-password" required /></label>
+          <PasswordInput name="password" aria-label="Password" autoComplete="current-password" required /></label>
         <button className="btn btn-primary w-full" disabled={busy}>{busy ? 'Signing in…' : 'Log in'}</button>
       </form>
       <Powered className="mt-6 text-slate-300" />
