@@ -252,7 +252,7 @@ export default function Schedule() {
             </div>
           </section>
 
-          <CalendarRules value={rules.calendar ?? {}} onChange={(calendar) => set({ calendar })} />
+          <CalendarRules key={`${campaignId}-${saved?.id ?? 'new'}`} value={rules.calendar ?? {}} onChange={(calendar) => set({ calendar })} />
 
           <section className="card"><h2 className="card-title mb-2">Preview for today</h2><BidBar rules={rules} /></section>
 

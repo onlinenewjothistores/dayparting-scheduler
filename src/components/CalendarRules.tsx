@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import type { Calendar, DateRule } from '../../supabase/functions/_shared/engine.ts'
 import { today } from '../lib/format.ts'
 
@@ -8,6 +9,17 @@ const ALL = MONTHS.map((_, i) => i + 1)
 export default function CalendarRules({ value, onChange }: { value: Calendar; onChange: (c: Calendar) => void }) {
   const months = value.months ?? ALL
   const dates = value.dates ?? []
+  // Ticked means in use. A saved exception always shows as ticked.
+  const inUse = months.length < 12 || (value.day_from ?? 1) > 1 || (value.day_to ?? 31) < 31 || dates.length > 0
+  const [ticked, setTicked] = useState(false)
+  const on = ticked || inUse
+  // Unticking clears the settings; ticking again while the page is open brings them back.
+  const kept = useRef<Calendar>({})
+  const toggle = (next: boolean) => {
+    if (!next) kept.current = value
+    setTicked(next)
+    onChange(next ? kept.current : {})
+  }
   const set = (patch: Calendar) => onChange({ ...value, ...patch })
   const setDate = (i: number, patch: Partial<DateRule>) => set({ dates: dates.map((d, j) => (j === i ? { ...d, ...patch } : d)) })
   const dayOfMonth = (label: string, key: 'day_from' | 'day_to', fallback: number) => (
@@ -19,8 +31,13 @@ export default function CalendarRules({ value, onChange }: { value: Calendar; on
 
   return (
     <section className="card">
-      <h2 className="card-title">Months and dates</h2>
-      <p className="mb-3 text-xs text-slate-500">Outside the chosen months and days, the campaign is turned off. A special date wins over them.</p>
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" className="size-4" checked={on} onChange={(e) => toggle(e.target.checked)} />
+        Use exceptions for months and dates (optional)
+      </label>
+      <p className="mt-2 text-xs text-slate-500">Outside the chosen months and days, the campaign is turned off. A special date wins over them.</p>
+      {on && (
+      <div className="mt-3">
       <p className="label">Months</p>
       <div className="flex flex-wrap gap-1">
         {MONTHS.map((name, i) => {
@@ -55,6 +72,8 @@ export default function CalendarRules({ value, onChange }: { value: Calendar; on
         ))}
       </div>
       <button type="button" className="btn mt-3" onClick={() => set({ dates: [...dates, { from: today(), to: today(), off: true }] })}>Add date</button>
+      </div>
+      )}
     </section>
   )
 }
