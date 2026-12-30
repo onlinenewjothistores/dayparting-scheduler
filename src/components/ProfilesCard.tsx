@@ -8,6 +8,7 @@ export default function ProfilesCard() {
   const [id, setId] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState<Profile>()
 
   // The page reloads afterwards so the top bar and every page agree.
   async function run(action: () => Promise<void>) {
@@ -26,6 +27,13 @@ export default function ProfilesCard() {
     })
   }
 
+  const rename = (e: FormEvent) => {
+    e.preventDefault()
+    const next = editing!.name.trim()
+    if (!next) return setError('Enter a name.')
+    run(() => saveMeta({ profiles: profiles.map((p) => (p.id === editing!.id ? { id: p.id, name: next } : p)) }))
+  }
+
   return (
     <div className="card mt-4 max-w-xl space-y-3">
       <h2 className="card-title">Profiles</h2>
@@ -34,7 +42,20 @@ export default function ProfilesCard() {
       <ul className="divide-y divide-[#e7e7e7] text-sm">
         {profiles.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-2 py-2">
-            <b>{p.name}</b> <span className="text-slate-500">{p.id}</span>
+            {editing?.id === p.id ? (
+              <form onSubmit={rename} className="flex flex-wrap items-center gap-2">
+                <input className="input w-52!" autoFocus maxLength={40} aria-label={`Name for profile ${p.id}`} value={editing.name}
+                  onChange={(e) => setEditing({ id: p.id, name: e.target.value })} />
+                <button className="btn btn-primary" disabled={busy}>Save name</button>
+                <button type="button" className="btn" onClick={() => setEditing(undefined)}>Cancel</button>
+              </form>
+            ) : (
+              <>
+                <b>{p.name}</b> <span className="text-slate-500">{p.id}</span>
+                <button type="button" className="font-medium text-brand hover:underline" disabled={busy}
+                  aria-label={`Rename ${p.name}`} onClick={() => setEditing(p)}>Rename</button>
+              </>
+            )}
             {p.id === current
               ? <span className="badge ml-auto bg-emerald-100 text-emerald-800">In use</span>
               : <span className="ml-auto flex gap-2">
@@ -52,7 +73,6 @@ export default function ProfilesCard() {
           <input className="input" value={id} inputMode="numeric" autoComplete="off" onChange={(e) => setId(e.target.value)} /></label>
         <button className="btn btn-primary" disabled={busy || !state.data}>Add profile</button>
       </form>
-      <p className="text-sm text-slate-600">To name the profile already in use, add its ID again with a name.</p>
     </div>
   )
 }
