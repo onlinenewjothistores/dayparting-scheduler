@@ -1,5 +1,5 @@
 // Filtering, per-campaign totals and export for the campaign table. No network here.
-import type { LiveCampaign } from '../../supabase/functions/_shared/amazonLive.ts'
+import type { LiveCampaign, LiveDetails } from '../../supabase/functions/_shared/amazonLive.ts'
 import { TIME_ZONE } from '../../supabase/functions/_shared/engine.ts'
 import type { ReportRow } from './csv.ts'
 import { add, zero, type Totals } from './summary.ts'
@@ -19,6 +19,28 @@ export function applyChange(current: number, mode: ChangeMode, value: number): n
   const next = mode === 'set' ? value : mode === '+₹' ? current + value : mode === '-₹' ? current - value
     : current * (1 + (mode === '+%' ? value : -value) / 100)
   return Math.round((next + Number.EPSILON) * 100) / 100
+}
+
+export interface BidItem { kind: 'adGroup' | 'target'; id: string; label: string; before: number; after: number }
+
+/** Which bids inside one campaign would change. Bids over a limit are left alone and counted. */
+export function planBids(d: LiveDetails, o: { mode: ChangeMode; value: number; groups: boolean; keywords: boolean; maxBid: number; budget: number | null }) {
+  const found = [
+    ...(o.groups ? d.adGroups.map((g) => ({ kind: 'adGroup' as const, id: g.id, label: `Ad group ${g.name}`, state: g.state, bid: g.bid })) : []),
+    ...(o.keywords ? d.targets.filter((t) => !t.negative).map((t) => ({ kind: 'target' as const, id: t.id, label: t.label, state: t.state, bid: t.bid })) : []),
+  ]
+  const items: BidItem[] = []
+  let skipped = 0
+  for (const x of found) {
+    // No own bid means it follows the ad group's default.
+    if (x.state === 'ARCHIVED' || x.bid === null) continue
+    const after = applyChange(x.bid, o.mode, o.value)
+    if (after === x.bid) continue
+    // Under ₹1, over your maximum (when going up), or over the daily budget.
+    if (after < 1 || (after > o.maxBid && after > x.bid) || (o.budget !== null && after > o.budget)) skipped++
+    else items.push({ kind: x.kind, id: x.id, label: x.label, before: x.bid, after })
+  }
+  return { items, skipped }
 }
 
 /** Date range choices, newest day included. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LiveCampaign } from '../supabase/functions/_shared/amazonLive.ts'
-import { byName, campaignDate, filterCampaigns, rangeDates, toCsv } from '../src/lib/campaignView.ts'
+import { byName, campaignDate, filterCampaigns, planBids, rangeDates, toCsv } from '../src/lib/campaignView.ts'
 
 const c = (name: string, extra: Partial<LiveCampaign> = {}) =>
   ({ name, state: 'ENABLED', delivery: '', reasons: [], topOfSearch: 0, ...extra }) as LiveCampaign
@@ -25,6 +25,19 @@ describe('campaign table', () => {
   it('shows dates in Indian time', () => {
     expect(campaignDate('2026-10-15T20:00:00Z')).toContain('16')
     expect(campaignDate('')).toBe('')
+  })
+  it('plans bulk bids and leaves out unsafe ones', () => {
+    const d = {
+      adGroups: [{ id: 'G', name: 'g', state: 'ENABLED' as const, bid: 5 }], ads: [],
+      targets: [
+        { id: 'K1', adGroupId: 'G', label: 'a', match: 'EXACT', negative: false, state: 'PAUSED' as const, bid: 14 },
+        { id: 'K2', adGroupId: 'G', label: 'b', match: 'EXACT', negative: true, state: 'ENABLED' as const, bid: 3 },
+        { id: 'K3', adGroupId: 'G', label: 'c', match: 'EXACT', negative: false, state: 'ENABLED' as const, bid: null },
+      ],
+    }
+    const o = { mode: '+₹' as const, value: 2, groups: true, keywords: true, maxBid: 15, budget: 500 }
+    expect(planBids(d, o)).toEqual({ items: [{ kind: 'adGroup', id: 'G', label: 'Ad group g', before: 5, after: 7 }], skipped: 1 })
+    expect(planBids(d, { ...o, mode: 'set', value: 8, groups: false }).items.map((i) => i.id)).toEqual(['K1'])
   })
   it('works out date ranges', () => {
     expect(rangeDates('Last 30 days', '2026-12-30')).toEqual(['2026-12-01', '2026-12-30'])

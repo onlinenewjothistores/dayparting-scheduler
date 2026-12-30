@@ -1,17 +1,26 @@
 import { useState } from 'react'
-import type { LiveCampaign } from '../../supabase/functions/_shared/amazonLive.ts'
+import { useNavigate } from 'react-router-dom'
+import type { LiveCampaign, LiveDetails } from '../../supabase/functions/_shared/amazonLive.ts'
 import { isLargeIncrease } from '../../supabase/functions/_shared/limits.ts'
-import { applyChange, CHANGES, type ChangeMode } from '../lib/campaignView.ts'
+import { applyChange, CHANGES, planBids, type BidItem, type ChangeMode } from '../lib/campaignView.ts'
 import { loadCampaigns, loadSchedules, type Campaign, type Schedule } from '../lib/data.ts'
 import { inr } from '../lib/format.ts'
+import { scheduleRows } from '../lib/scheduleRows.ts'
 import { callFunction, supabase } from '../lib/supabase.ts'
 import { Notice, useLoad } from './ui.tsx'
 
 /** More than this in one go is too easy to get wrong. */
 const LIMIT = 25
+const BID_LIMIT = 200
 
 /** Actions for the ticked campaigns. Each live change goes through the same server checks as a single edit. */
-export default function BulkBar({ selected, onDone, onClear }: { selected: LiveCampaign[]; onDone: () => Promise<void>; onClear: () => void }) {
+export default function BulkBar({ selected, maxBid, onDone, onClear }: {
+  selected: LiveCampaign[]; maxBid: number; onDone: () => Promise<void>; onClear: () => void
+}) {
+  const [bidMode, setBidMode] = useState<ChangeMode>('set')
+  const [bidValue, setBidValue] = useState('')
+  const [groups, setGroups] = useState(true)
+  const [keywords, setKeywords] = useState(true)
   const [mode, setMode] = useState<ChangeMode>('+%')
   const [value, setValue] = useState('')
   const [sourceId, setSourceId] = useState('')
@@ -24,6 +33,16 @@ export default function BulkBar({ selected, onDone, onClear }: { selected: LiveC
   const appCampaigns: Campaign[] = saved.data?.campaigns ?? []
   const schedules: Schedule[] = saved.data?.schedules ?? []
   const tooMany = selected.length > LIMIT
+  const navigate = useNavigate()
+
+  /** Opens the schedule form with the ticked campaigns already chosen. */
+  function newSchedule() {
+    const ids = selected.map((c) => appCampaigns.find((a) => a.name === c.name)?.id).filter((id) => id !== undefined)
+    if (!ids.length) return setMessage({ kind: 'warn', text: 'None of these are in the app yet. Press Sync all first.' })
+    const missing = selected.length - ids.length
+    if (missing && !confirm(`${missing} ticked campaign(s) are not in the app yet and will be left out. Press Sync all to add them.\n\nContinue with ${ids.length}?`)) return
+    navigate(`/schedule?campaign=${ids[0]}&also=${ids.slice(1).join(',')}`)
+  }
 
   /** One Amazon change after another; stops at the first refusal. */
   async function live(title: string, changes: { c: LiveCampaign; body: object; line: string }[]) {
@@ -58,6 +77,51 @@ export default function BulkBar({ selected, onDone, onClear }: { selected: LiveC
       .map(({ c, next }) => ({ c, body: { budget: next }, line: `${c.name}: ${inr(c.budget)} → ${inr(next)}` })))
   }
 
+  /** Reads each campaign, shows what would change, then sends one bid at a time. */
+  async function bids() {
+    const n = Number(bidValue)
+    if (!(n > 0)) return setMessage({ kind: 'error', text: 'Enter an amount above 0.' })
+    setBusy(true); setMessage({ kind: 'warn', text: 'Reading bids from Amazon…' })
+    const work: (BidItem & { c: LiveCampaign })[] = []
+    let skipped = 0
+    try {
+      for (const c of selected) {
+        const d = await callFunction<LiveDetails>('campaigns', { action: 'details', campaignId: c.id })
+        const found = planBids(d, { mode: bidMode, value: n, groups, keywords, maxBid, budget: c.budget })
+        skipped += found.skipped
+        work.push(...found.items.map((i) => ({ ...i, c })))
+      }
+    } catch (e) {
+      setMessage({ kind: 'error', text: `Nothing was changed. Could not read the bids: ${(e as Error).message}` })
+      return setBusy(false)
+    }
+    const left = skipped ? ` ${skipped} bid(s) are left as they are (under ₹1, above your maximum ${inr(maxBid)}, or above the daily budget).` : ''
+    const stop = (text: string) => { setMessage({ kind: 'warn', text }); setBusy(false) }
+    if (!work.length) return stop(`No bid to change.${left}`)
+    if (work.length > BID_LIMIT) return stop(`That is ${work.length} bids. Select fewer campaigns: ${BID_LIMIT} bids at most in one go.`)
+    const lines = work.slice(0, 15).map((w) => `${w.c.name} · ${w.label}: ${inr(w.before)} → ${inr(w.after)}`)
+    if (work.length > 15) lines.push(`…and ${work.length - 15} more`)
+    if (!confirm(`This changes your LIVE Amazon ads.\n\n${work.length} bid(s) in ${new Set(work.map((w) => w.c.id)).size} campaign(s):\n${lines.join('\n')}\n${left}\n\nContinue?`)) return stop('Nothing was changed.')
+    const big = work.filter((w) => isLargeIncrease(w.before, w.after)).length
+    if (big && !confirm(`LARGE INCREASE\n\n${big} bid(s) go up by more than 50%. Are you sure?`)) return stop('Nothing was changed.')
+    let done = 0
+    try {
+      for (const w of work) {
+        setMessage({ kind: 'warn', text: `Changing bid ${done + 1} of ${work.length}…` })
+        await callFunction('campaigns', {
+          action: 'change', campaignId: w.c.id, campaignName: w.c.name, kind: w.kind, id: w.id, bid: w.after,
+          ...(isLargeIncrease(w.before, w.after) ? { confirmLarge: true } : {}),
+        })
+        done++
+      }
+      setMessage({ kind: 'ok', text: `${done} bid(s) changed on Amazon.${left}` })
+    } catch (e) {
+      setMessage({ kind: 'error', text: `${done} of ${work.length} bids changed. Stopped at "${work[done].label}": ${(e as Error).message}` })
+    }
+    await onDone().catch(() => {})
+    setBusy(false)
+  }
+
   /** Copy days, times, slots and dates. Each campaign keeps its own base bid and budget. */
   async function copy() {
     const source = schedules.find((s) => s.campaign_id === sourceId)
@@ -69,16 +133,7 @@ export default function BulkBar({ selected, onDone, onClear }: { selected: LiveC
     const replaced = targets.filter((t) => schedules.some((s) => s.campaign_id === t.id)).length
     if (!confirm(`Copy this schedule to ${targets.length} campaign(s)? It runs in simulation.${replaced ? `\n\n${replaced} of them already have a schedule, which will be replaced.` : ''}`)) return
     setBusy(true); setMessage(undefined)
-    const { start_date, end_date, days, max_bid, auto_off, off_time, on_time, slots, calendar = {} } = source
-    const rows = targets.map((t) => {
-      // A campaign with a schedule may show a changed bid now, so keep its saved base values.
-      const own = schedules.find((s) => s.campaign_id === t.id)
-      const base_bid = own?.base_bid ?? Math.max(1, t.bid)
-      return {
-        campaign_id: t.id, start_date, end_date, days, auto_off, off_time, on_time, slots, calendar, state: 'active',
-        base_bid, max_bid: Math.max(max_bid, base_bid), daily_budget: own?.daily_budget ?? t.daily_budget,
-      }
-    })
+    const rows = scheduleRows(source, targets, schedules, true)
     const { error } = await supabase.from('schedules').upsert(rows, { onConflict: 'campaign_id' })
     if (error) setMessage({ kind: 'error', text: error.message })
     else {
@@ -101,6 +156,16 @@ export default function BulkBar({ selected, onDone, onClear }: { selected: LiveC
         <button type="button" className="font-medium text-brand hover:underline" onClick={onClear}>Clear</button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm">Bid</span>
+        <select className="input w-auto!" aria-label="Bid change" value={bidMode} onChange={(e) => setBidMode(e.target.value as ChangeMode)}>
+          {CHANGES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>
+        <input className="input w-28!" type="number" min="0" step="0.01" aria-label="Bid amount" value={bidValue} onChange={(e) => setBidValue(e.target.value)} />
+        <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={groups} onChange={(e) => setGroups(e.target.checked)} />Ad group bids</label>
+        <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={keywords} onChange={(e) => setKeywords(e.target.checked)} />Keyword bids</label>
+        <button type="button" className="btn btn-primary" disabled={busy || tooMany || !bidValue || (!groups && !keywords)} onClick={bids}>Set bids</button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm">Daily budget</span>
         <select className="input w-auto!" aria-label="Budget change" value={mode} onChange={(e) => setMode(e.target.value as ChangeMode)}>
           {CHANGES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
@@ -110,6 +175,8 @@ export default function BulkBar({ selected, onDone, onClear }: { selected: LiveC
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm">Bid schedule (simulation)</span>
+        <button type="button" className="btn btn-primary" disabled={busy || saved.loading} onClick={newSchedule}>Set a new schedule</button>
+        <span className="text-sm">or</span>
         <select className="input max-w-xs" aria-label="Copy schedule from" value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
           <option value="">Copy the schedule of…</option>
           {schedules.map((s) => <option key={s.id} value={s.campaign_id}>{nameOf(s)}</option>)}

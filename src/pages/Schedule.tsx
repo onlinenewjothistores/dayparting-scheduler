@@ -7,6 +7,7 @@ import CalendarRules from '../components/CalendarRules.tsx'
 import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
 import { defaultRules, loadCampaigns, loadSchedules, type Schedule as Saved } from '../lib/data.ts'
 import { DAY_NAMES, inr } from '../lib/format.ts'
+import { scheduleRows } from '../lib/scheduleRows.ts'
 import { callFunction, supabase } from '../lib/supabase.ts'
 import type { RunResult } from '../../supabase/functions/_shared/runner.ts'
 
@@ -25,6 +26,9 @@ export default function Schedule() {
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'warn'; text: string }>()
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState(false)
+  // Other campaigns that get the same schedule. Arrives filled in from the Campaign manager.
+  const [also, setAlso] = useState<string[]>(() => params.get('also')?.split(',').filter(Boolean) ?? [])
+  const [keepOwn, setKeepOwn] = useState(true)
 
   useEffect(() => { setRules(saved ?? defaultRules()) }, [campaignId, saved?.id, lists.data])
 
@@ -32,6 +36,8 @@ export default function Schedule() {
   const setSlot = (i: number, patch: Partial<Slot>) =>
     set({ slots: rules.slots.map((s, j) => (j === i ? { ...s, ...patch } : s)) })
   const problems = validate(rules)
+  const others = (lists.data?.campaigns ?? []).filter((c) => c.id !== campaignId)
+  const extra = others.filter((c) => also.includes(c.id))
 
   async function apply(body: object, done: string) {
     try {
@@ -47,14 +53,18 @@ export default function Schedule() {
   async function save(e: FormEvent) {
     e.preventDefault()
     if (problems.length || !campaign) return
+    const replaced = extra.filter((c) => lists.data!.schedules.some((s) => s.campaign_id === c.id)).length
+    if (extra.length && !confirm(`Save this schedule for ${extra.length + 1} campaigns? It runs in simulation.${replaced ? `\n\n${replaced} of the other campaigns already have a schedule, which will be replaced.` : ''}`)) return
     setBusy(true); setMessage(undefined)
     const { start_date, end_date, days, base_bid, max_bid, daily_budget, auto_off, off_time, on_time, slots, calendar = {} } = rules
-    const { error } = await supabase.from('schedules').upsert({
+    const first = {
       campaign_id: campaign.id, start_date, end_date, days, base_bid, max_bid, daily_budget,
       auto_off, off_time, on_time, slots, calendar, state: 'active',
-    }, { onConflict: 'campaign_id' })
+    }
+    const { error } = await supabase.from('schedules').upsert(
+      extra.length ? [first, ...scheduleRows(rules, extra, lists.data!.schedules, keepOwn)] : first, { onConflict: 'campaign_id' })
     if (error) setMessage({ kind: 'error', text: error.message })
-    else await apply({ action: 'run' }, 'Schedule saved.')
+    else await apply({ action: 'run' }, extra.length ? `Schedule saved for ${extra.length + 1} campaigns.` : 'Schedule saved.')
     lists.reload(); setBusy(false)
   }
 
@@ -94,6 +104,27 @@ export default function Schedule() {
               Simulated now: <strong>{campaign.status === 'enabled' ? 'On' : 'Off'}</strong>, bid <strong>{inr(campaign.bid)}</strong>, budget <strong>{inr(campaign.daily_budget)}</strong>
               {saved && <> · Schedule: <strong>{STATE_TEXT[saved.state]}</strong></>}
             </p>
+            {others.length > 0 && (
+              <details className="mt-3" open={extra.length > 0}>
+                <summary className="cursor-pointer text-sm font-bold">Apply to more campaigns ({extra.length} ticked)</summary>
+                <label className="mt-2 flex items-center gap-2 text-sm font-medium">
+                  <input type="checkbox" className="size-4" checked={extra.length === others.length}
+                    onChange={(e) => setAlso(e.target.checked ? others.map((c) => c.id) : [])} />Select all
+                </label>
+                <div className="mt-1 max-h-48 overflow-y-auto rounded border border-[#d5d9d9] p-2">
+                  {others.map((c) => (
+                    <label key={c.id} className="flex items-center gap-2 py-1 text-sm wrap-anywhere">
+                      <input type="checkbox" className="size-4 shrink-0" checked={also.includes(c.id)}
+                        onChange={(e) => setAlso(e.target.checked ? [...also, c.id] : also.filter((id) => id !== c.id))} />{c.name}
+                    </label>
+                  ))}
+                </div>
+                <label className="mt-2 flex items-center gap-2 text-sm">
+                  <input type="checkbox" className="size-4" checked={keepOwn} onChange={(e) => setKeepOwn(e.target.checked)} />
+                  Each ticked campaign keeps its own base bid and budget
+                </label>
+              </details>
+            )}
           </section>
 
           <section className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -167,7 +198,7 @@ export default function Schedule() {
 
           {problems.length > 0 && <Notice kind="error"><ul className="list-disc pl-4">{problems.map((p) => <li key={p}>{p}</li>)}</ul></Notice>}
           <div className="flex flex-wrap gap-2">
-            <button className="btn btn-primary" disabled={busy || problems.length > 0}>{busy ? 'Working…' : saved && saved.state !== 'active' ? 'Save and restart' : 'Save schedule'}</button>
+            <button className="btn btn-primary" disabled={busy || problems.length > 0}>{busy ? 'Working…' : extra.length ? `Save schedule for ${extra.length + 1} campaigns` : saved && saved.state !== 'active' ? 'Save and restart' : 'Save schedule'}</button>
             {saved && (saved.state === 'active' || saved.state === 'stopping') &&
               <button type="button" className="btn btn-danger" disabled={busy} onClick={stop}>Stop and restore</button>}
           </div>

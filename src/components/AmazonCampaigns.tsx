@@ -307,7 +307,7 @@ export default function AmazonCampaigns() {
               </div>
             </details>
           </div>
-          {selected.length > 0 && <BulkBar selected={selected} onDone={fetchList} onClear={() => setPicked([])} />}
+          {selected.length > 0 && <BulkBar selected={selected} maxBid={maxBid} onDone={fetchList} onClear={() => setPicked([])} />}
           <div className="overflow-x-auto">
             <table className="table">
               <thead><tr><th><input type="checkbox" className="size-4" aria-label="Select all campaigns"
