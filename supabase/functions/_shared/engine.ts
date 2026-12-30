@@ -2,7 +2,12 @@
 // what the dashboard shows is exactly what the scheduler does. No imports.
 
 export type SlotAction = 'increase' | 'decrease' | 'none'
-export interface Slot { start: string; end: string; action: SlotAction; percent: number }
+/** The change is `amount` rupees when given (percent is then 0), otherwise `percent`. */
+export interface Slot { start: string; end: string; action: SlotAction; percent: number; amount?: number }
+/** One date or range of dates: off all day, or running only from on_time to off_time. */
+export interface DateRule { from: string; to: string; off: boolean; on_time?: string; off_time?: string }
+/** Outside the chosen months and days of the month the campaign is off. A date rule wins. */
+export interface Calendar { months?: number[]; day_from?: number; day_to?: number; dates?: DateRule[] }
 export type CampaignStatus = 'enabled' | 'paused'
 
 export interface ScheduleRules {
@@ -16,6 +21,7 @@ export interface ScheduleRules {
   off_time: string // HH:MM
   on_time: string // HH:MM
   slots: Slot[]
+  calendar?: Calendar
 }
 
 export const DEFAULT_SLOTS: Slot[] = [
@@ -75,15 +81,27 @@ export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 10
 
 /** Always from the base bid (never compounds); never above the maximum. */
 export function slotBid(base: number, max: number, slot: Slot | null): number {
-  let factor = 1
-  if (slot?.action === 'increase') factor = 1 + slot.percent / 100
-  if (slot?.action === 'decrease') factor = 1 - slot.percent / 100
-  return Math.max(MIN_BID, Math.min(round2(base * factor), max))
+  const sign = slot?.action === 'increase' ? 1 : slot?.action === 'decrease' ? -1 : 0
+  const change = !slot || !sign ? 0 : slot.amount !== undefined ? slot.amount : (base * slot.percent) / 100
+  return Math.max(MIN_BID, Math.min(round2(base + sign * change), max))
 }
 
 export interface Evaluation { bid: number; off: boolean; slot: Slot | null; daySelected: boolean }
 
+/** Do the chosen months and days of the month include this date? */
+function inCalendar(c: Calendar | undefined, date: string): boolean {
+  const month = Number(date.slice(5, 7))
+  const day = Number(date.slice(8, 10))
+  return (c?.months?.includes(month) ?? true) && day >= (c?.day_from ?? 1) && day <= (c?.day_to ?? 31)
+}
+
 export function evaluate(r: ScheduleRules, now: IstNow): Evaluation {
+  const rule = r.calendar?.dates?.find((d) => now.date >= d.from && now.date <= d.to)
+  if (rule || !inCalendar(r.calendar, now.date)) {
+    const slot = r.slots.find((s) => inWindow(now.minutes, s.start, s.end)) ?? null
+    const off = !rule || rule.off || !inWindow(now.minutes, rule.on_time ?? '', rule.off_time ?? '')
+    return { bid: slotBid(r.base_bid, r.max_bid, slot), off, slot, daySelected: true }
+  }
   if (r.auto_off && inWindow(now.minutes, r.off_time, r.on_time) &&
       r.days.includes(windowDay(now, r.off_time, r.on_time))) {
     const under = r.slots.find((s) => inWindow(now.minutes, s.start, s.end)) ?? null
@@ -175,6 +193,8 @@ export function validate(r: ScheduleRules): string[] {
   if (r.auto_off && (!time.test(r.off_time) || !time.test(r.on_time) || r.off_time === r.on_time))
     out.push('Set different off and on times.')
 
+  out.push(...calendarProblems(r.calendar, time))
+
   const used = new Array<number>(1440).fill(0)
   if (!Array.isArray(r.slots) || r.slots.length > 48) return [...out, 'Slots must be a list of up to 48 entries.']
   r.slots.forEach((s, i) => {
@@ -187,11 +207,33 @@ export function validate(r: ScheduleRules): string[] {
       out.push(`${n}: start and end must be two different times.`)
       return
     }
-    if (s.action !== 'none' && !(s.percent > 0)) out.push(`${n}: enter a percentage above 0.`)
+    if (s.amount !== undefined) {
+      if (s.action === 'none' || s.percent !== 0 || !(s.amount > 0 && s.amount <= 100000)) out.push(`${n}: enter a rupee amount above 0.`)
+    } else if (s.action !== 'none' && !(s.percent > 0)) out.push(`${n}: enter a percentage above 0.`)
     if (s.action === 'increase' && s.percent > 900) out.push(`${n}: an increase can be at most 900%.`)
     if (s.action === 'decrease' && s.percent >= 100) out.push(`${n}: a decrease must be below 100%.`)
     for (let m = 0; m < 1440; m++) if (inWindow(m, s.start, s.end)) used[m]++
   })
   if (used.some((u) => u > 1)) out.push('Time slots overlap.')
+  return out
+}
+
+function calendarProblems(c: Calendar | undefined, time: RegExp): string[] {
+  if (c === undefined) return []
+  if (!c || typeof c !== 'object') return ['Date settings are unreadable.']
+  const out: string[] = []
+  const whole = (n: unknown, max: number) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= max
+  if (c.months !== undefined && (!Array.isArray(c.months) || !c.months.length || !c.months.every((m) => whole(m, 12))))
+    out.push('Select at least one month.')
+  const [first, last] = [c.day_from ?? 1, c.day_to ?? 31]
+  if (!whole(first, 31) || !whole(last, 31) || first > last) out.push('Days of the month must run from 1 to 31, first day first.')
+  if (c.dates !== undefined && (!Array.isArray(c.dates) || c.dates.length > 50)) return [...out, 'Keep to 50 date rules.']
+  const date = /^\d{4}-\d{2}-\d{2}$/
+  ;(c.dates ?? []).forEach((d, i) => {
+    const n = `Date rule ${i + 1}`
+    if (!d || !date.test(d.from) || !date.test(d.to) || d.to < d.from) out.push(`${n}: choose a from date and a to date.`)
+    else if (typeof d.off !== 'boolean' || (!d.off && (!time.test(d.on_time ?? '') || !time.test(d.off_time ?? '') || d.on_time === d.off_time)))
+      out.push(`${n}: set two different times.`)
+  })
   return out
 }

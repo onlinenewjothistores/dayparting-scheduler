@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { slotBid, validate, type ScheduleRules, type Slot, type SlotAction } from '../../supabase/functions/_shared/engine.ts'
 import AddCampaign from '../components/AddCampaign.tsx'
 import BidBar from '../components/BidBar.tsx'
+import CalendarRules from '../components/CalendarRules.tsx'
 import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
 import { defaultRules, loadCampaigns, loadSchedules, type Schedule as Saved } from '../lib/data.ts'
 import { DAY_NAMES, inr } from '../lib/format.ts'
@@ -47,10 +48,10 @@ export default function Schedule() {
     e.preventDefault()
     if (problems.length || !campaign) return
     setBusy(true); setMessage(undefined)
-    const { start_date, end_date, days, base_bid, max_bid, daily_budget, auto_off, off_time, on_time, slots } = rules
+    const { start_date, end_date, days, base_bid, max_bid, daily_budget, auto_off, off_time, on_time, slots, calendar = {} } = rules
     const { error } = await supabase.from('schedules').upsert({
       campaign_id: campaign.id, start_date, end_date, days, base_bid, max_bid, daily_budget,
-      auto_off, off_time, on_time, slots, state: 'active',
+      auto_off, off_time, on_time, slots, calendar, state: 'active',
     }, { onConflict: 'campaign_id' })
     if (error) setMessage({ kind: 'error', text: error.message })
     else await apply({ action: 'run' }, 'Schedule saved.')
@@ -129,17 +130,25 @@ export default function Schedule() {
             <h2 className="card-title mb-3">Bid slots</h2>
             <div className="space-y-3">
               {rules.slots.map((s, i) => (
-                <div key={i} className="grid grid-cols-2 items-end gap-2 border-b border-slate-100 pb-3 sm:grid-cols-[1fr_1fr_1.3fr_1fr_1fr_auto]">
+                <div key={i} className="grid grid-cols-2 items-end gap-2 border-b border-slate-100 pb-3 sm:grid-cols-[1fr_1fr_1.3fr_0.8fr_1fr_1fr_auto]">
                   <label><span className="label">From</span><input className="input" type="time" required value={s.start} onChange={(e) => setSlot(i, { start: e.target.value })} /></label>
                   <label><span className="label">To</span><input className="input" type="time" required value={s.end} onChange={(e) => setSlot(i, { end: e.target.value })} /></label>
                   <label><span className="label">Change</span>
                     <select className="input" value={s.action} onChange={(e) => {
                       const action = e.target.value as SlotAction
-                      setSlot(i, { action, percent: action === 'none' ? 0 : s.percent || 10 })
+                      setSlot(i, action === 'none' ? { action, percent: 0, amount: undefined }
+                        : s.amount !== undefined ? { action } : { action, percent: s.percent || 10 })
                     }}>
                       <option value="increase">Increase</option><option value="decrease">Decrease</option><option value="none">No change</option>
                     </select></label>
-                  <label><span className="label">Percent</span><input className="input" type="number" min="0" step="1" disabled={s.action === 'none'} value={s.percent} onChange={(e) => setSlot(i, { percent: Number(e.target.value) })} /></label>
+                  <label><span className="label">% or ₹</span>
+                    <select className="input" disabled={s.action === 'none'} value={s.amount === undefined ? '%' : '₹'}
+                      onChange={(e) => setSlot(i, e.target.value === '₹' ? { percent: 0, amount: 1 } : { percent: 10, amount: undefined })}>
+                      <option value="%">%</option><option value="₹">₹</option>
+                    </select></label>
+                  <label><span className="label">{s.amount === undefined ? 'Percent' : 'Rupees'}</span>
+                    <input className="input" type="number" min="0" step={s.amount === undefined ? '1' : '0.01'} disabled={s.action === 'none'} value={s.amount ?? s.percent}
+                      onChange={(e) => setSlot(i, s.amount === undefined ? { percent: Number(e.target.value) } : { amount: Number(e.target.value) })} /></label>
                   <div className="py-2 text-sm"><span className="text-slate-500">Bid </span><strong>{inr(slotBid(rules.base_bid, rules.max_bid, s))}</strong></div>
                   <button type="button" className="btn btn-danger" onClick={() => set({ slots: rules.slots.filter((_, j) => j !== i) })}>Remove</button>
                 </div>
@@ -151,6 +160,8 @@ export default function Schedule() {
               <p className="text-xs text-slate-500">A slot may cross midnight. Times without a slot use the base bid.</p>
             </div>
           </section>
+
+          <CalendarRules value={rules.calendar ?? {}} onChange={(calendar) => set({ calendar })} />
 
           <section className="card"><h2 className="card-title mb-2">Preview for today</h2><BidBar rules={rules} /></section>
 

@@ -11,6 +11,16 @@ export const QUICK: [Exclude<Quick, ''>, string][] = [
   ['topBoost', 'Campaigns with a top-of-search boost'],
 ]
 
+export const CHANGES = [['set', 'Set to ₹'], ['+₹', '+ ₹'], ['-₹', '− ₹'], ['+%', '+ %'], ['-%', '− %']] as const
+export type ChangeMode = (typeof CHANGES)[number][0]
+
+/** The new amount in rupees. */
+export function applyChange(current: number, mode: ChangeMode, value: number): number {
+  const next = mode === 'set' ? value : mode === '+₹' ? current + value : mode === '-₹' ? current - value
+    : current * (1 + (mode === '+%' ? value : -value) / 100)
+  return Math.round((next + Number.EPSILON) * 100) / 100
+}
+
 /** Date range choices, newest day included. */
 export const RANGES = ['Today', 'Yesterday', 'Last 7 days', 'Last 14 days', 'Last 30 days', 'Last 60 days', 'This month', 'Last month', 'Custom'] as const
 export type Range = (typeof RANGES)[number]

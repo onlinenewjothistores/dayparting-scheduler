@@ -2,11 +2,12 @@ import { Fragment, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Bidding, LiveCampaign, LiveDetails, State } from '../../supabase/functions/_shared/amazonLive.ts'
 import { DEFAULT_MAX_BID, isLargeIncrease } from '../../supabase/functions/_shared/limits.ts'
-import { byName, campaignDate, filterCampaigns, QUICK, RANGES, rangeDates, toCsv, VIEWS, type Quick, type Range } from '../lib/campaignView.ts'
+import { applyChange, byName, campaignDate, CHANGES, filterCampaigns, QUICK, RANGES, rangeDates, toCsv, VIEWS, type ChangeMode, type Quick, type Range } from '../lib/campaignView.ts'
 import { loadReport, type StoredRow } from '../lib/data.ts'
 import { acos, count, day, inr, pct, today } from '../lib/format.ts'
 import { totals, zero, type Totals } from '../lib/summary.ts'
 import { callFunction, supabase } from '../lib/supabase.ts'
+import BulkBar from './BulkBar.tsx'
 import Trend from './Trend.tsx'
 import { Notice } from './ui.tsx'
 
@@ -21,21 +22,29 @@ const Badge = ({ state }: { state: State }) => (
   <span className={`badge ${state === 'ENABLED' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>{words(state)}</span>
 )
 
-/** A rupee amount that can be edited in place. */
+/** A rupee amount that can be edited in place: a new value, or a change by ₹ or %. */
 function Amount({ value, label, busy, onSave }: { value: number | null; label: string; busy: boolean; onSave: (v: number) => void }) {
   const [draft, setDraft] = useState<string>()
+  const [mode, setMode] = useState<ChangeMode>('set')
   if (draft === undefined) return (
     <span className="inline-flex items-center gap-2">
       {inr(value)}
       <button type="button" className="font-medium text-brand hover:underline" disabled={busy} aria-label={`Edit ${label}`}
-        onClick={() => setDraft(value === null ? '' : String(value))}>Edit</button>
+        onClick={() => { setMode('set'); setDraft(value === null ? '' : String(value)) }}>Edit</button>
     </span>
   )
-  const n = Number(draft)
+  const n = value === null || mode === 'set' ? Number(draft) : applyChange(value, mode, Number(draft))
   return (
     <span className="inline-flex items-center gap-1">
+      {value !== null && (
+        <select className="input w-auto!" aria-label={`How to change ${label}`} value={mode}
+          onChange={(e) => { const next = e.target.value as ChangeMode; setMode(next); setDraft(next === 'set' ? String(value) : '') }}>
+          {CHANGES.map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+        </select>
+      )}
       <input className="input w-24!" type="number" min="0" step="0.01" autoFocus aria-label={label} value={draft}
         onChange={(e) => setDraft(e.target.value)} />
+      {mode !== 'set' && draft !== '' && <span className="text-slate-500">= {inr(n)}</span>}
       <button type="button" className="btn btn-primary" disabled={busy || !(n > 0) || n === value}
         onClick={() => { onSave(n); setDraft(undefined) }}>Save</button>
       <button type="button" className="btn" onClick={() => setDraft(undefined)}>Cancel</button>
@@ -107,6 +116,7 @@ export default function AmazonCampaigns() {
   })
 
   const [state, setState] = useState<'' | 'ENABLED' | 'PAUSED'>('')
+  const [picked, setPicked] = useState<string[]>([])
   const [quick, setQuick] = useState<Quick>('')
   const [range, setRange] = useState<Range>('Last 30 days')
   const [custom, setCustom] = useState<[string, string]>(() => rangeDates('Last 30 days', today()))
@@ -181,7 +191,9 @@ export default function AmazonCampaigns() {
   const stats = byName(rows)
   const list = filterCampaigns(campaigns ?? [], stats, { search, state, quick })
   const columns = COLUMNS.filter((c) => !hidden.includes(c.key))
-  const span = columns.length + 4
+  const span = columns.length + 5
+  // Only what is on screen can be acted on, so a filter never hides a selected campaign.
+  const selected = list.filter((c) => picked.includes(c.id))
   const names = new Set(list.map((c) => c.name))
   const shown = rows.filter((r) => names.has(r.campaign_name))
   const sum = totals(shown)
@@ -295,14 +307,19 @@ export default function AmazonCampaigns() {
               </div>
             </details>
           </div>
+          {selected.length > 0 && <BulkBar selected={selected} onDone={fetchList} onClear={() => setPicked([])} />}
           <div className="overflow-x-auto">
             <table className="table">
-              <thead><tr><th>Active</th><th>Campaign name ({list.length})</th><th>Status</th><th>Daily budget</th>
+              <thead><tr><th><input type="checkbox" className="size-4" aria-label="Select all campaigns"
+                checked={list.length > 0 && selected.length === list.length}
+                onChange={(e) => setPicked(e.target.checked ? list.map((c) => c.id) : [])} /></th><th>Active</th><th>Campaign name ({list.length})</th><th>Status</th><th>Daily budget</th>
                 {columns.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
               <tbody>
                 {list.map((c) => (
                   <Fragment key={c.id}>
                     <tr>
+                      <td><input type="checkbox" className="size-4" aria-label={`Select ${c.name}`} checked={picked.includes(c.id)}
+                        onChange={(e) => setPicked(e.target.checked ? [...picked, c.id] : picked.filter((id) => id !== c.id))} /></td>
                       <td>
                         <button type="button" role="switch" aria-checked={c.state === 'ENABLED'} aria-label={`${c.name} active`} disabled={busy}
                           onClick={() => { const on = c.state !== 'ENABLED'; change(c, { kind: 'campaign', id: c.id }, { state: on ? 'ENABLED' : 'PAUSED' }, `${on ? 'Enable' : 'Pause'} this campaign`) }}

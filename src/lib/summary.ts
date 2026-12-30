@@ -34,7 +34,7 @@ export function slotReport(rows: ReportRow[], rulesFor: (campaign: string) => Sc
       const i = rules.slots.findIndex((s) => inWindow(minutes, s.start, s.end))
       if (i >= 0) {
         const s = rules.slots[i]
-        const change = s.action === 'none' ? '0%' : `${s.action === 'increase' ? '+' : '−'}${s.percent}%`
+        const change = s.action === 'none' ? '0%' : `${s.action === 'increase' ? '+' : '−'}${s.amount !== undefined ? `₹${s.amount}` : `${s.percent}%`}`
         slot = `${timeLabel(s.start)} – ${timeLabel(s.end)} (${change})`
         order = i
       }

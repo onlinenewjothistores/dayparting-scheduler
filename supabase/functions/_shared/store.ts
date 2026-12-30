@@ -22,7 +22,7 @@ export function supabaseStore(db: any): Store {
               start_date: row.start_date, end_date: row.end_date, days: row.days,
               base_bid: Number(row.base_bid), max_bid: Number(row.max_bid),
               daily_budget: Number(row.daily_budget), auto_off: row.auto_off,
-              off_time: row.off_time, on_time: row.on_time, slots: row.slots, state: row.state,
+              off_time: row.off_time, on_time: row.on_time, slots: row.slots, calendar: row.calendar ?? undefined, state: row.state,
             },
             live: { bid: Number(c.bid), status: c.status, daily_budget: Number(c.daily_budget) },
             snapshot: snap ? {
