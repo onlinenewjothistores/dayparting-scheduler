@@ -4,7 +4,7 @@ import type { LiveCampaign, LiveDetails } from '../../supabase/functions/_shared
 import { isLargeIncrease } from '../../supabase/functions/_shared/limits.ts'
 import { applyChange, CHANGES, planBids, type BidItem, type ChangeMode } from '../lib/campaignView.ts'
 import { loadCampaigns, loadSchedules, type Campaign, type Schedule } from '../lib/data.ts'
-import { inr } from '../lib/format.ts'
+import { day, inr, today } from '../lib/format.ts'
 import { scheduleRows } from '../lib/scheduleRows.ts'
 import { callFunction, supabase } from '../lib/supabase.ts'
 import { Notice, useLoad } from './ui.tsx'
@@ -124,17 +124,17 @@ export default function BulkBar({ selected, maxBid, onDone, onClear }: {
 
   /** Copy days, times, slots and dates. Each campaign keeps its own base bid and budget. */
   async function copy() {
-    const source = schedules.find((s) => s.campaign_id === sourceId)
+    const source = schedules.find((s) => s.id === sourceId)
     if (!source) return
     const targets = selected.map((c) => appCampaigns.find((a) => a.name === c.name))
-      .filter((a): a is Campaign => !!a && a.id !== sourceId)
+      .filter((a): a is Campaign => !!a && a.id !== source.campaign_id)
     const missing = selected.filter((c) => !appCampaigns.some((a) => a.name === c.name)).length
     if (!targets.length) return setMessage({ kind: 'warn', text: 'None of these are in the app yet. Press Sync all first.' })
-    const replaced = targets.filter((t) => schedules.some((s) => s.campaign_id === t.id)).length
-    if (!confirm(`Copy this schedule to ${targets.length} campaign(s)? It runs in simulation.${replaced ? `\n\n${replaced} of them already have a schedule, which will be replaced.` : ''}`)) return
+    const { rows, replaced, skipped } = scheduleRows(source, targets, schedules, true, today())
+    if (!rows.length) return setMessage({ kind: 'warn', text: `Nothing saved: these have more than one schedule on those dates: ${skipped.join(', ')}` })
+    if (!confirm(`Copy this schedule to ${rows.length} campaign(s)? It runs in simulation.${replaced ? `\n\n${replaced} of them already have a schedule on these dates, which will be replaced.` : ''}`)) return
     setBusy(true); setMessage(undefined)
-    const rows = scheduleRows(source, targets, schedules, true)
-    const { error } = await supabase.from('schedules').upsert(rows, { onConflict: 'campaign_id' })
+    const { error } = await supabase.from('schedules').upsert(rows, { defaultToNull: false })
     if (error) setMessage({ kind: 'error', text: error.message })
     else {
       const text = `Schedule copied to ${rows.length} campaign(s).${missing ? ` ${missing} not in the app were skipped.` : ''}`
@@ -179,7 +179,7 @@ export default function BulkBar({ selected, maxBid, onDone, onClear }: {
         <span className="text-sm">or</span>
         <select className="input max-w-xs" aria-label="Copy schedule from" value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
           <option value="">Copy the schedule of…</option>
-          {schedules.map((s) => <option key={s.id} value={s.campaign_id}>{nameOf(s)}</option>)}
+          {schedules.map((s) => <option key={s.id} value={s.id}>{nameOf(s)} ({day(s.start_date)} – {day(s.end_date)})</option>)}
         </select>
         <button type="button" className="btn btn-primary" disabled={busy || tooMany || !sourceId} onClick={copy}>Apply to selected</button>
       </div>

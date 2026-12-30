@@ -22,6 +22,28 @@ export interface Store {
 
 export interface RunResult { checked: number; changes: number; failures: number }
 
+/**
+ * A campaign may have several schedules with separate dates. Only one may act in a run:
+ * a stop request, then one that has just ended, then the one for today. With none of
+ * those, an upcoming one acts only to give back originals that are still held.
+ */
+export function onePerCampaign(jobs: Job[], today: string): Job[] {
+  const rank = (j: Job) => {
+    const { state, start_date, end_date } = j.rules
+    if (state === 'stopping') return start_date <= today ? 0 : 3
+    if (end_date < today) return 1
+    if (start_date <= today) return 2
+    return j.snapshot ? 4 : 5
+  }
+  const best = new Map<string, Job>()
+  for (const j of jobs) {
+    const held = best.get(j.campaign_id)
+    if (!held || rank(j) < rank(held) || (rank(j) === rank(held) && j.rules.start_date < held.rules.start_date))
+      best.set(j.campaign_id, j)
+  }
+  return [...best.values()].filter((j) => rank(j) < 5)
+}
+
 export async function runSchedules(
   store: Store,
   opts: { userId?: string; now?: Date; maxAttempts?: number; wait?: (ms: number) => Promise<void> } = {},
@@ -31,7 +53,7 @@ export async function runSchedules(
   const now = istNow(opts.now)
   const result: RunResult = { checked: 0, changes: 0, failures: 0 }
 
-  for (let job of await store.load(opts.userId)) {
+  for (let job of onePerCampaign(await store.load(opts.userId), now.date)) {
     result.checked++
     let lastError = ''
     let newBid: number | null = null

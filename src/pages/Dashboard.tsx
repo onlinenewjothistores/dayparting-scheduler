@@ -7,7 +7,7 @@ import SyncAll from '../components/SyncAll.tsx'
 import Trend from '../components/Trend.tsx'
 import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
 import { loadCampaigns, loadReport, loadSchedules } from '../lib/data.ts'
-import { acos, addDays, count, dateTime, inr, pct, today } from '../lib/format.ts'
+import { acos, addDays, count, dateTime, inr, pct, today, day } from '../lib/format.ts'
 import { supabase } from '../lib/supabase.ts'
 import { add, totals, zero, type Totals } from '../lib/summary.ts'
 
@@ -54,7 +54,8 @@ export default function Dashboard() {
   const top = [...byCampaign].sort((a, b) => b[1].spend - a[1].spend).slice(0, 5)
 
   const active = lists.data?.schedules.filter((s) => s.state === 'active') ?? []
-  const schedule = active.find((s) => s.id === picked) ?? active[0]
+  const schedule = active.find((s) => s.id === picked) ??
+    active.find((s) => s.start_date <= today() && s.end_date >= today()) ?? active[0]
   const name = (id: string) => lists.data?.campaigns.find((c) => c.id === id)?.name ?? ''
 
   return (
@@ -116,7 +117,7 @@ export default function Dashboard() {
             <h2 className="card-title">24-hour bid schedule (today)</h2>
             {active.length > 1 && (
               <select className="input w-auto max-w-full" value={schedule?.id} onChange={(e) => setPicked(e.target.value)} aria-label="Campaign">
-                {active.map((s) => <option key={s.id} value={s.id}>{name(s.campaign_id)}</option>)}
+                {active.map((s) => <option key={s.id} value={s.id}>{name(s.campaign_id)}{active.some((x) => x.id !== s.id && x.campaign_id === s.campaign_id) ? ` (from ${day(s.start_date)})` : ''}</option>)}
               </select>
             )}
           </div>

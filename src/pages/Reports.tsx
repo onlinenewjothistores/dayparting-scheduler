@@ -2,6 +2,7 @@ import { useState, type ChangeEvent } from 'react'
 import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
 import { hourlyClashes, parseReport, parseSheets, TEMPLATE_CSV } from '../lib/csv.ts'
 import { defaultRules, importRows, loadCampaigns, loadReport, loadSchedules } from '../lib/data.ts'
+import { currentSchedule } from '../lib/scheduleRows.ts'
 import { acos, addDays, count, DAY_NAMES, day, hourLabel, inr, pct, today } from '../lib/format.ts'
 import { heatmap, slotReport, type Totals } from '../lib/summary.ts'
 
@@ -78,7 +79,7 @@ export default function Reports() {
   const m = METRICS[metric]
   const grid = heatmap(rows)
   const max = Math.max(0, ...grid.flat().map(m.get))
-  const byName = new Map((state.data?.campaigns ?? []).map((c) => [c.name, state.data!.schedules.find((s) => s.campaign_id === c.id)]))
+  const byName = new Map((state.data?.campaigns ?? []).map((c) => [c.name, currentSchedule(state.data!.schedules, c.id, today())]))
   const slots = slotReport(rows, (name) => byName.get(name) ?? defaultRules())
   const pages = Math.max(1, Math.ceil(slots.length / PAGE))
   const current = Math.min(page, pages - 1)

@@ -9,6 +9,7 @@ import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
 import { loadCampaigns, loadReport, loadSchedules } from '../lib/data.ts'
 import { acos, addDays, inr, pct, today } from '../lib/format.ts'
 import { add, zero, type Totals } from '../lib/summary.ts'
+import { currentSchedule } from '../lib/scheduleRows.ts'
 
 export default function Ads() {
   const [adding, setAdding] = useState(false)
@@ -45,7 +46,7 @@ export default function Ads() {
             <thead><tr><th>Campaign</th><th>Status</th><th>Default bid</th><th>Daily budget</th><th>Spend</th><th>Sales</th><th>ACOS</th><th>Bid schedule</th></tr></thead>
             <tbody>
               {list.map((c) => {
-                const s = state.data!.schedules.find((x) => x.campaign_id === c.id)
+                const s = currentSchedule(state.data!.schedules, c.id, today())
                 const t = performance.get(c.name)
                 return (
                   <tr key={c.id}>

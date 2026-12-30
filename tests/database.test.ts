@@ -72,6 +72,7 @@ beforeAll(async () => {
   await db.exec(readFileSync('supabase/migrations/003_profiles.sql', 'utf8'))
   await db.exec(readFileSync('supabase/migrations/004_schedule_rules.sql', 'utf8'))
   await db.exec(readFileSync('supabase/migrations/005_calendar_and_rupee_slots.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/006_multiple_schedules.sql', 'utf8'))
   await db.exec(`insert into auth.users values ('${A}'), ('${B}')`)
   const [c] = await as<{ id: string }>('authenticated', A, `insert into campaigns (name,bid,daily_budget) values ('One',7,300) returning id`)
   await as('authenticated', A, `insert into schedules (campaign_id,start_date,end_date,slots) values ($1,'2026-12-01','2026-12-31',$2)`,

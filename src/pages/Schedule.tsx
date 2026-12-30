@@ -6,8 +6,8 @@ import BidBar from '../components/BidBar.tsx'
 import CalendarRules from '../components/CalendarRules.tsx'
 import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
 import { defaultRules, loadCampaigns, loadSchedules, type Schedule as Saved } from '../lib/data.ts'
-import { DAY_NAMES, inr } from '../lib/format.ts'
-import { scheduleRows } from '../lib/scheduleRows.ts'
+import { addDays, DAY_NAMES, day, inr, today } from '../lib/format.ts'
+import { currentSchedule, overlaps, scheduleRows } from '../lib/scheduleRows.ts'
 import { callFunction, supabase } from '../lib/supabase.ts'
 import type { RunResult } from '../../supabase/functions/_shared/runner.ts'
 
@@ -21,7 +21,24 @@ export default function Schedule() {
   })
   const campaignId = params.get('campaign') ?? lists.data?.campaigns[0]?.id ?? ''
   const campaign = lists.data?.campaigns.find((c) => c.id === campaignId)
-  const saved: Saved | undefined = lists.data?.schedules.find((s) => s.campaign_id === campaignId)
+  const all = lists.data?.schedules ?? []
+  const mine = all.filter((s) => s.campaign_id === campaignId).sort((a, b) => a.start_date.localeCompare(b.start_date))
+  const pickedId = params.get('schedule') ?? currentSchedule(all, campaignId, today())?.id ?? 'new'
+  const saved: Saved | undefined = mine.find((s) => s.id === pickedId)
+
+  /** A new schedule starts from this campaign's own bid and budget, after the dates already taken. */
+  function fresh(): ScheduleRules {
+    const base = defaultRules()
+    const own = currentSchedule(all, campaignId, today())
+    const base_bid = own?.base_bid ?? Math.max(1, campaign?.bid ?? base.base_bid)
+    const lastEnd = mine.filter((s) => s.state === 'active' || s.state === 'stopping').map((s) => s.end_date).sort().pop()
+    const start_date = lastEnd && lastEnd >= today() ? addDays(lastEnd, 1) : today()
+    return {
+      ...base, start_date, end_date: addDays(start_date, 30), base_bid,
+      max_bid: own?.max_bid ?? Math.round(base_bid * 150) / 100,
+      daily_budget: own?.daily_budget ?? campaign?.daily_budget ?? base.daily_budget,
+    }
+  }
   const [rules, setRules] = useState<ScheduleRules>(defaultRules)
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'warn'; text: string }>()
   const [busy, setBusy] = useState(false)
@@ -30,12 +47,14 @@ export default function Schedule() {
   const [also, setAlso] = useState<string[]>(() => params.get('also')?.split(',').filter(Boolean) ?? [])
   const [keepOwn, setKeepOwn] = useState(true)
 
-  useEffect(() => { setRules(saved ?? defaultRules()) }, [campaignId, saved?.id, lists.data])
+  useEffect(() => { setRules(saved ?? fresh()) }, [campaignId, saved?.id, lists.data])
 
   const set = (patch: Partial<ScheduleRules>) => setRules((r) => ({ ...r, ...patch }))
   const setSlot = (i: number, patch: Partial<Slot>) =>
     set({ slots: rules.slots.map((s, j) => (j === i ? { ...s, ...patch } : s)) })
-  const problems = validate(rules)
+  const clash = mine.find((s) => s.id !== saved?.id && (s.state === 'active' || s.state === 'stopping') && overlaps(s, rules))
+  const problems = [...validate(rules),
+    ...(clash ? [`These dates overlap your schedule of ${day(clash.start_date)} – ${day(clash.end_date)}. Choose other dates, or edit that one.`] : [])]
   const others = (lists.data?.campaigns ?? []).filter((c) => c.id !== campaignId)
   const extra = others.filter((c) => also.includes(c.id))
 
@@ -53,19 +72,36 @@ export default function Schedule() {
   async function save(e: FormEvent) {
     e.preventDefault()
     if (problems.length || !campaign) return
-    const replaced = extra.filter((c) => lists.data!.schedules.some((s) => s.campaign_id === c.id)).length
-    if (extra.length && !confirm(`Save this schedule for ${extra.length + 1} campaigns? It runs in simulation.${replaced ? `\n\n${replaced} of the other campaigns already have a schedule, which will be replaced.` : ''}`)) return
+    const more = scheduleRows(rules, extra, all, keepOwn, today())
+    const count = more.rows.length + 1
+    const notes = [
+      more.replaced && `${more.replaced} of the other campaigns have a schedule on these dates, which will be replaced.`,
+      more.skipped.length && `Skipped, more than one schedule on these dates: ${more.skipped.join(', ')}`,
+    ].filter(Boolean).join('\n')
+    if (extra.length && !confirm(`Save this schedule for ${count} campaigns? It runs in simulation.${notes ? `\n\n${notes}` : ''}`)) return
     setBusy(true); setMessage(undefined)
     const { start_date, end_date, days, base_bid, max_bid, daily_budget, auto_off, off_time, on_time, slots, calendar = {} } = rules
     const first = {
-      campaign_id: campaign.id, start_date, end_date, days, base_bid, max_bid, daily_budget,
+      ...(saved ? { id: saved.id } : {}), campaign_id: campaign.id, start_date, end_date, days, base_bid, max_bid, daily_budget,
       auto_off, off_time, on_time, slots, calendar, state: 'active',
     }
-    const { error } = await supabase.from('schedules').upsert(
-      extra.length ? [first, ...scheduleRows(rules, extra, lists.data!.schedules, keepOwn)] : first, { onConflict: 'campaign_id' })
+    const { data, error } = await supabase.from('schedules')
+      .upsert([first, ...more.rows], { defaultToNull: false }).select('id, campaign_id')
     if (error) setMessage({ kind: 'error', text: error.message })
-    else await apply({ action: 'run' }, extra.length ? `Schedule saved for ${extra.length + 1} campaigns.` : 'Schedule saved.')
+    else {
+      const id = data?.find((r) => r.campaign_id === campaign.id)?.id
+      if (id) setParams({ campaign: campaign.id, schedule: id })
+      await apply({ action: 'run' }, count > 1 ? `Schedule saved for ${count} campaigns.` : 'Schedule saved.')
+    }
     lists.reload(); setBusy(false)
+  }
+
+  async function remove(s: Saved) {
+    if (!confirm(`Delete the schedule of ${day(s.start_date)} – ${day(s.end_date)}?`)) return
+    setBusy(true); setMessage(undefined)
+    const { error } = await supabase.from('schedules').delete().eq('id', s.id)
+    setMessage(error ? { kind: 'error', text: error.message } : { kind: 'ok', text: 'Schedule deleted.' })
+    setParams({ campaign: campaignId }); lists.reload(); setBusy(false)
   }
 
   async function stop() {
@@ -125,6 +161,30 @@ export default function Schedule() {
                 </label>
               </details>
             )}
+          </section>
+
+          <section className="card">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="card-title">Schedules for this campaign ({mine.length})</h2>
+              <button type="button" className="btn" disabled={!saved} onClick={() => { setMessage(undefined); setParams({ campaign: campaignId, schedule: 'new' }) }}>New schedule</button>
+            </div>
+            <ul className="mt-2 divide-y divide-slate-100">
+              {mine.map((s) => {
+                const upcoming = s.state === 'active' && s.start_date > today()
+                const label = s.state !== 'active' ? STATE_TEXT[s.state] : upcoming ? 'Upcoming' : s.end_date < today() ? 'Ending' : 'Running'
+                return (
+                  <li key={s.id} className={`flex flex-wrap items-center gap-2 py-2 text-sm ${s.id === saved?.id ? 'font-bold' : ''}`}>
+                    <span>{day(s.start_date)} – {day(s.end_date)}</span>
+                    <span className="badge bg-slate-200 text-slate-700">{label}</span>
+                    <button type="button" className="font-medium text-brand hover:underline" aria-label={`Edit schedule of ${s.start_date}`}
+                      onClick={() => { setMessage(undefined); setParams({ campaign: campaignId, schedule: s.id }) }}>Edit</button>
+                    {(upcoming || s.state === 'stopped' || s.state === 'ended') &&
+                      <button type="button" className="font-medium text-[#c40000] hover:underline" disabled={busy} aria-label={`Delete schedule of ${s.start_date}`} onClick={() => remove(s)}>Delete</button>}
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="mt-1 text-xs text-slate-500">{saved ? 'Editing the schedule shown in bold.' : 'Setting up a new schedule. Its dates must not overlap the others.'}</p>
           </section>
 
           <section className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -199,7 +259,7 @@ export default function Schedule() {
           {problems.length > 0 && <Notice kind="error"><ul className="list-disc pl-4">{problems.map((p) => <li key={p}>{p}</li>)}</ul></Notice>}
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-primary" disabled={busy || problems.length > 0}>{busy ? 'Working…' : extra.length ? `Save schedule for ${extra.length + 1} campaigns` : saved && saved.state !== 'active' ? 'Save and restart' : 'Save schedule'}</button>
-            {saved && (saved.state === 'active' || saved.state === 'stopping') &&
+            {saved && (saved.state === 'stopping' || (saved.state === 'active' && saved.start_date <= today())) &&
               <button type="button" className="btn btn-danger" disabled={busy} onClick={stop}>Stop and restore</button>}
           </div>
         </form>
