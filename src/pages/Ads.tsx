@@ -34,7 +34,7 @@ export default function Ads() {
       </PageHeader>
       <SyncAll onData={state.reload} />
       <AmazonCampaigns />
-      <CreateAd onCreated={state.reload} />
+      <div id="create-campaign" className="scroll-mt-24"><CreateAd onCreated={state.reload} /></div>
       {state.error && <Notice kind="error">{state.error}</Notice>}
       {adding && <AddCampaign onAdded={() => { setAdding(false); state.reload() }} />}
       <div className="card">

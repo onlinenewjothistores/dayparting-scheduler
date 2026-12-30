@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase.ts'
 import ProfileSwitcher from './ProfileSwitcher.tsx'
@@ -14,6 +14,10 @@ export default function Layout({ email }: { email: string }) {
   const [open, setOpen] = useState(false)
   const { pathname } = useLocation()
   const user = email.replace('@dayparting.local', '')
+  // Wide screens show a narrow icon bar. It opens on mouse over, keyboard focus or a first tap.
+  const [rail, setRail] = useState(false)
+  const pointer = useRef('mouse')
+  const narrow = rail ? '' : 'lg:opacity-0'
   return (
     <div className="min-h-screen">
       {/* Top bar */}
@@ -41,20 +45,32 @@ export default function Layout({ email }: { email: string }) {
         Bid schedules do not change live bids on Amazon.
       </div>
 
+      {rail && <div className="fixed inset-x-0 top-[5.5rem] bottom-0 z-20 hidden lg:block lg:pointer-events-none pointer-coarse:pointer-events-auto!" onClick={() => setRail(false)} />}
       {open && <div className="fixed inset-x-0 top-14 bottom-0 z-20 bg-black/50 lg:hidden" onClick={() => setOpen(false)} />}
-      <aside className={`fixed top-14 bottom-0 left-0 z-30 flex w-56 flex-col border-r border-[#d5d9d9] bg-white transition-transform lg:visible lg:top-[5.5rem] lg:translate-x-0 ${open ? 'translate-x-0' : 'invisible -translate-x-full'}`}>
+      <aside
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setRail(true) }}
+        onPointerLeave={(e) => { if (e.pointerType === 'mouse') setRail(false) }}
+        onPointerDownCapture={(e) => { pointer.current = e.pointerType }}
+        onClickCapture={(e) => {
+          if (pointer.current !== 'mouse' && !rail && window.matchMedia('(min-width: 64rem)').matches) {
+            e.preventDefault(); e.stopPropagation(); setRail(true)
+          }
+        }}
+        onFocus={(e) => { if (e.target.matches(':focus-visible')) setRail(true) }}
+        onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setRail(false) }}
+        className={`fixed top-14 bottom-0 left-0 z-30 flex w-56 flex-col overflow-hidden border-r border-[#d5d9d9] bg-white transition-[translate,width] lg:visible lg:top-[5.5rem] lg:translate-x-0 ${rail ? 'lg:shadow-xl' : 'lg:w-14'} ${open ? 'translate-x-0' : 'invisible -translate-x-full'}`}>
         <nav className="flex-1 overflow-y-auto py-2">
           {LINKS.map(([to, label, icon]) => (
-            <NavLink key={to} to={to} end onClick={() => setOpen(false)}
-              className={({ isActive }) => `flex items-center gap-3 border-l-4 px-4 py-2.5 text-sm ${isActive ? 'border-brand bg-[#edfdff] font-bold text-brand' : 'border-transparent hover:bg-[#f2f3f3]'}`}>
-              <Icon name={icon} />{label}
+            <NavLink key={to} to={to} end title={label} onClick={() => { setOpen(false); if (pointer.current !== 'mouse') setRail(false) }}
+              className={({ isActive }) => `flex items-center gap-3 whitespace-nowrap border-l-4 px-4 py-2.5 text-sm ${isActive ? 'border-brand bg-[#edfdff] font-bold text-brand' : 'border-transparent hover:bg-[#f2f3f3]'}`}>
+              <span className="flex shrink-0"><Icon name={icon} /></span><span className={narrow}>{label}</span>
             </NavLink>
           ))}
         </nav>
-        <div className="border-t border-[#d5d9d9] p-4 text-[#565959]"><Powered /></div>
+        <div className={`w-56 border-t border-[#d5d9d9] p-4 text-[#565959] ${narrow}`}><Powered /></div>
       </aside>
 
-      <div className="lg:pl-56">
+      <div className="lg:pl-14">
         <main className="mx-auto max-w-7xl p-3 sm:p-5">
           <Outlet key={pathname} />
           <footer className="mt-8 border-t border-[#d5d9d9] pt-4 text-center text-[#565959]"><Powered /></footer>

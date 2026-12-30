@@ -1,8 +1,13 @@
 import { Fragment, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { Bidding, LiveCampaign, LiveDetails, State } from '../../supabase/functions/_shared/amazonLive.ts'
 import { DEFAULT_MAX_BID, isLargeIncrease } from '../../supabase/functions/_shared/limits.ts'
-import { inr } from '../lib/format.ts'
+import { byName, campaignDate, filterCampaigns, QUICK, RANGES, rangeDates, toCsv, VIEWS, type Quick, type Range } from '../lib/campaignView.ts'
+import { loadReport, type StoredRow } from '../lib/data.ts'
+import { acos, count, day, inr, pct, today } from '../lib/format.ts'
+import { totals, zero, type Totals } from '../lib/summary.ts'
 import { callFunction, supabase } from '../lib/supabase.ts'
+import Trend from './Trend.tsx'
 import { Notice } from './ui.tsx'
 
 type Target = { kind: 'campaign' | 'adGroup' | 'target'; id: string }
@@ -37,6 +42,21 @@ function Amount({ value, label, busy, onSave }: { value: number | null; label: s
     </span>
   )
 }
+
+/** Optional columns of the campaign table. */
+const COLUMNS: { key: string; label: string; cell: (c: LiveCampaign, t: Totals) => string | number }[] = [
+  { key: 'type', label: 'Type', cell: (c) => `Sponsored Products · ${words(c.targeting)}` },
+  { key: 'start', label: 'Start date', cell: (c) => campaignDate(c.start) || '—' },
+  { key: 'end', label: 'End date', cell: (c) => campaignDate(c.end) || 'No end date' },
+  { key: 'bidding', label: 'Bidding', cell: (c) => STRATEGY[c.strategy] ?? '-' },
+  { key: 'clicks', label: 'Clicks', cell: (_, t) => count(t.clicks) },
+  { key: 'orders', label: 'Purchases', cell: (_, t) => count(t.orders) },
+  { key: 'spend', label: 'Total cost', cell: (_, t) => inr(t.spend) },
+  { key: 'sales', label: 'Sales', cell: (_, t) => inr(t.sales) },
+  { key: 'cpc', label: 'CPC', cell: (_, t) => inr(t.clicks ? t.spend / t.clicks : null) },
+  { key: 'acos', label: 'ACOS', cell: (_, t) => pct(acos(t.spend, t.sales)) },
+]
+const HIDDEN_KEY = 'campaign-hidden-columns'
 
 const PLACES = [['topOfSearch', 'Top of search'], ['restOfSearch', 'Rest of search'], ['productPages', 'Product pages']] as const
 
@@ -86,6 +106,35 @@ export default function AmazonCampaigns() {
     setMaxBid(v)
   })
 
+  const [state, setState] = useState<'' | 'ENABLED' | 'PAUSED'>('')
+  const [quick, setQuick] = useState<Quick>('')
+  const [range, setRange] = useState<Range>('Last 30 days')
+  const [custom, setCustom] = useState<[string, string]>(() => rangeDates('Last 30 days', today()))
+  const [from, to] = range === 'Custom' ? custom : rangeDates(range, today())
+  const [rows, setRows] = useState<StoredRow[]>([])
+  const [rowsError, setRowsError] = useState('')
+  const [hidden, setHidden] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]') } catch { return [] }
+  })
+  const loaded = campaigns !== undefined
+  useEffect(() => {
+    if (!loaded) return
+    let current = true
+    loadReport(from)
+      .then((r) => { if (current) { setRows(r.filter((x) => x.date <= to)); setRowsError('') } })
+      .catch((e: Error) => { if (current) { setRows([]); setRowsError(e.message) } })
+    return () => { current = false }
+  }, [loaded, from, to])
+  const toggleColumn = (key: string) => {
+    const next = hidden.includes(key) ? hidden.filter((k) => k !== key) : [...hidden, key]
+    saveHidden(next)
+  }
+  const saveHidden = (next: string[]) => {
+    setHidden(next)
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(next))
+  }
+  const view = Object.keys(VIEWS).find((v) => COLUMNS.every((c) => VIEWS[v].includes(c.key) !== hidden.includes(c.key))) ?? 'Custom'
+
   async function run(action: () => Promise<void>) {
     setBusy(true); setMessage(undefined)
     try { await action() } catch (e) { setMessage({ kind: 'error', text: (e as Error).message }) }
@@ -129,7 +178,34 @@ export default function AmazonCampaigns() {
     )
   }
 
-  const list = (campaigns ?? []).filter((c) => c.name.toLowerCase().includes(search.toLowerCase()))
+  const stats = byName(rows)
+  const list = filterCampaigns(campaigns ?? [], stats, { search, state, quick })
+  const columns = COLUMNS.filter((c) => !hidden.includes(c.key))
+  const span = columns.length + 4
+  const names = new Set(list.map((c) => c.name))
+  const shown = rows.filter((r) => names.has(r.campaign_name))
+  const sum = totals(shown)
+  const daily = new Map<string, { date: string; spend: number; sales: number }>()
+  for (const r of shown) {
+    const p = daily.get(r.date) ?? { date: r.date, spend: 0, sales: 0 }
+    p.spend += r.spend; p.sales += r.sales
+    daily.set(r.date, p)
+  }
+  const points = [...daily.values()].sort((a, b) => a.date.localeCompare(b.date))
+  const summary: [string, string][] = [
+    ['Clicks', count(sum.clicks)], ['Purchases', count(sum.orders)],
+    ['Purchase rate', pct(sum.clicks ? (sum.orders / sum.clicks) * 100 : null)], ['Sales', inr(sum.sales)],
+    ['CPC', inr(sum.clicks ? sum.spend / sum.clicks : null)], ['Total cost', inr(sum.spend)],
+  ]
+  const exportCsv = () => {
+    const csv = toCsv([['Campaign name', 'Active', 'Status', 'Daily budget', ...columns.map((c) => c.label)],
+      ...list.map((c) => [c.name, words(c.state), words(c.delivery || '-'), c.budget ?? '', ...columns.map((k) => k.cell(c, stats.get(c.name) ?? zero()))])])
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv' }))
+    a.download = `campaigns-${today()}.csv`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
 
   return (
     <div className="card mb-4">
@@ -146,27 +222,104 @@ export default function AmazonCampaigns() {
       {message && <div className="mt-3"><Notice kind={message.kind}>{message.text}</Notice></div>}
       {campaigns && (
         <>
-          <input className="input my-3 max-w-xs" type="search" placeholder="Find an Amazon campaign" aria-label="Find an Amazon campaign"
-            value={search} onChange={(e) => setSearch(e.target.value)} />
+          <div className="my-3 grid grid-cols-2 gap-3 rounded-lg border border-[#d5d9d9] p-3 sm:grid-cols-4 lg:grid-cols-7">
+            <div className="col-span-2 space-y-1 sm:col-span-1">
+              <label className="block"><span className="label">Date range</span>
+                <select className="input" value={range} onChange={(e) => {
+                  const next = e.target.value as Range
+                  if (next === 'Custom') setCustom([from, to])
+                  setRange(next)
+                }}>
+                  {RANGES.map((r) => <option key={r}>{r}</option>)}
+                </select></label>
+              {range === 'Custom' ? (
+                <>
+                  <input className="input" type="date" aria-label="From date" value={custom[0]} max={custom[1]}
+                    onChange={(e) => e.target.value && setCustom([e.target.value, custom[1]])} />
+                  <input className="input" type="date" aria-label="To date" value={custom[1]} min={custom[0]} max={today()}
+                    onChange={(e) => e.target.value && setCustom([custom[0], e.target.value])} />
+                </>
+              ) : <p className="text-xs text-slate-500">{day(from)} – {day(to)}</p>}
+            </div>
+            {summary.map(([label, value]) => (
+              <div key={label}><p className="text-[13px] text-[#565959]">{label}</p><p className="text-lg font-bold tabular-nums">{value}</p></div>
+            ))}
+          </div>
+          <p className="text-xs text-slate-500">Figures come from the reports you synced or uploaded, matched by campaign name.</p>
+          {rowsError && <div className="mt-2"><Notice kind="error">{rowsError}</Notice></div>}
+          {points.length > 1 && (
+            <details className="mt-3 rounded-lg border border-[#d5d9d9] p-3">
+              <summary className="cursor-pointer text-sm font-bold">Performance chart</summary>
+              <div className="mt-3"><Trend points={points} /></div>
+            </details>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {QUICK.map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={quick === key} onClick={() => setQuick(quick === key ? '' : key)}
+                className={`btn ${quick === key ? 'border-brand! bg-[#edfdff]! font-bold text-brand' : ''}`}>{label}</button>
+            ))}
+          </div>
+          <div className="my-3 flex flex-wrap items-center gap-2 border-y border-[#d5d9d9] py-3">
+            <button type="button" className="btn btn-primary" onClick={() => document.getElementById('create-campaign')?.scrollIntoView({ behavior: 'smooth' })}>Create campaign</button>
+            <input className="input max-w-xs" type="search" placeholder="Search by name" aria-label="Find an Amazon campaign"
+              value={search} onChange={(e) => setSearch(e.target.value)} />
+            <select className="input w-auto!" aria-label="Active status" value={state} onChange={(e) => setState(e.target.value as typeof state)}>
+              <option value="">Active status: All</option>
+              <option value="ENABLED">Active status: Enabled</option>
+              <option value="PAUSED">Active status: Paused</option>
+            </select>
+            {(search || state || quick) && <button type="button" className="font-medium text-brand hover:underline"
+              onClick={() => { setSearch(''); setState(''); setQuick('') }}>Remove all</button>}
+            <select className="input w-auto! sm:ml-auto" aria-label="View" value={view}
+              onChange={(e) => saveHidden(COLUMNS.filter((c) => !VIEWS[e.target.value].includes(c.key)).map((c) => c.key))}>
+              {Object.keys(VIEWS).map((v) => <option key={v} value={v}>View: {v}</option>)}
+              {view === 'Custom' && <option value="Custom" disabled>View: Custom</option>}
+            </select>
+            <details className="relative">
+              <summary className="btn list-none">Columns ▾</summary>
+              <div className="absolute z-10 mt-1 w-44 rounded-lg border border-[#d5d9d9] bg-white p-2 shadow-lg sm:right-0">
+                {COLUMNS.map((c) => (
+                  <label key={c.key} className="flex cursor-pointer items-center gap-2 py-1 text-sm">
+                    <input type="checkbox" checked={!hidden.includes(c.key)} onChange={() => toggleColumn(c.key)} />{c.label}
+                  </label>
+                ))}
+              </div>
+            </details>
+            <details className="relative">
+              <summary className="btn list-none" aria-label="Table options">⚙</summary>
+              <div className="absolute right-0 z-10 mt-1 w-48 rounded-lg border border-[#d5d9d9] bg-white p-3 text-sm shadow-lg">
+                <p className="font-bold">Current table data</p>
+                <button type="button" className="mb-2 block cursor-pointer py-1 text-brand hover:underline disabled:opacity-50" disabled={!list.length} onClick={exportCsv}>Download</button>
+                <p className="border-t border-[#d5d9d9] pt-2 font-bold">Reporting</p>
+                <Link className="block py-1 text-brand hover:underline" to="/reports">Create report</Link>
+              </div>
+            </details>
+          </div>
           <div className="overflow-x-auto">
             <table className="table">
-              <thead><tr><th>Campaign ({list.length})</th><th>State</th><th>Delivery</th><th>Targeting</th><th>Bidding</th><th>Daily budget</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Active</th><th>Campaign name ({list.length})</th><th>Status</th><th>Daily budget</th>
+                {columns.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
               <tbody>
                 {list.map((c) => (
                   <Fragment key={c.id}>
                     <tr>
+                      <td>
+                        <button type="button" role="switch" aria-checked={c.state === 'ENABLED'} aria-label={`${c.name} active`} disabled={busy}
+                          onClick={() => { const on = c.state !== 'ENABLED'; change(c, { kind: 'campaign', id: c.id }, { state: on ? 'ENABLED' : 'PAUSED' }, `${on ? 'Enable' : 'Pause'} this campaign`) }}
+                          className={`relative h-5 w-9 cursor-pointer rounded-full transition-colors disabled:opacity-50 ${c.state === 'ENABLED' ? 'bg-brand' : 'bg-slate-300'}`}>
+                          <span className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-white transition-transform ${c.state === 'ENABLED' ? 'translate-x-4' : ''}`} />
+                        </button>
+                      </td>
                       <td><button type="button" className="font-medium text-brand hover:underline" onClick={() => toggle(c.id)} aria-expanded={open === c.id}>
-                        {open === c.id ? '▾' : '▸'} {c.name}</button></td>
-                      <td><Badge state={c.state} /></td>
+                        {open === c.id ? '▾' : '▸'} {c.name}</button>
+                        <span className="block pl-3 text-[11px] text-slate-500">{c.id}</span></td>
                       <td title={c.reasons.map(words).join(', ')}>{words(c.delivery || '-')}</td>
-                      <td>{words(c.targeting)}</td>
-                      <td>{STRATEGY[c.strategy] ?? '-'}</td>
                       <td><Amount value={c.budget} label={`daily budget of ${c.name}`} busy={busy}
                         onSave={(budget) => change(c, { kind: 'campaign', id: c.id }, { budget }, `Daily budget: ${inr(c.budget)} → ${inr(budget)}`)} /></td>
-                      <td>{flip(c, { kind: 'campaign', id: c.id }, c.state, 'this campaign')}</td>
+                      {columns.map((k) => <td key={k.key}>{k.cell(c, stats.get(c.name) ?? zero())}</td>)}
                     </tr>
                     {open === c.id && (
-                      <tr><td colSpan={7} className="bg-[#fafafa]">
+                      <tr><td colSpan={span} className="bg-[#fafafa]">
                         {!details ? <p className="py-2 text-slate-500">{busy ? 'Loading details…' : 'No details loaded.'}</p> : (
                           <div className="space-y-4 py-2">
                             <BiddingForm key={JSON.stringify(c)} campaign={c} busy={busy}
@@ -204,7 +357,7 @@ export default function AmazonCampaigns() {
                     )}
                   </Fragment>
                 ))}
-                {!list.length && <tr><td colSpan={7} className="text-slate-500">{search ? 'No campaign matches.' : 'Amazon returned no enabled or paused campaigns.'}</td></tr>}
+                {!list.length && <tr><td colSpan={span} className="text-slate-500">{search || state || quick ? 'No campaign matches.' : 'Amazon returned no enabled or paused campaigns.'}</td></tr>}
               </tbody>
             </table>
           </div>
