@@ -4,6 +4,7 @@ import { slotBid, validate, type ScheduleRules, type Slot, type SlotAction } fro
 import AddCampaign from '../components/AddCampaign.tsx'
 import BidBar from '../components/BidBar.tsx'
 import CalendarRules from '../components/CalendarRules.tsx'
+import LivePanel from '../components/LivePanel.tsx'
 import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
 import { defaultRules, loadCampaigns, loadSchedules, type Schedule as Saved } from '../lib/data.ts'
 import { addDays, DAY_NAMES, day, inr, today } from '../lib/format.ts'
@@ -78,7 +79,7 @@ export default function Schedule() {
       more.replaced && `${more.replaced} of the other campaigns have a schedule on these dates, which will be replaced.`,
       more.skipped.length && `Skipped, more than one schedule on these dates: ${more.skipped.join(', ')}`,
     ].filter(Boolean).join('\n')
-    if (extra.length && !confirm(`Save this schedule for ${count} campaigns? It runs in simulation.${notes ? `\n\n${notes}` : ''}`)) return
+    if (extra.length && !confirm(`Save this schedule for ${count} campaigns? Unless a campaign is switched to live, it runs in simulation.${notes ? `\n\n${notes}` : ''}`)) return
     setBusy(true); setMessage(undefined)
     const { start_date, end_date, days, base_bid, max_bid, daily_budget, auto_off, off_time, on_time, slots, calendar = {} } = rules
     const first = {
@@ -126,6 +127,10 @@ export default function Schedule() {
       {message && <Notice kind={message.kind}>{message.text}</Notice>}
 
       {adding && <AddCampaign onAdded={(id) => { setAdding(false); setMessage(undefined); setParams({ campaign: id }); lists.reload() }} />}
+
+      {campaign && <LivePanel campaignId={campaign.id} campaignName={campaign.name}
+        running={mine.some((s) => s.state === 'active' && s.start_date <= today() && s.end_date >= today())}
+        nameOf={(id) => lists.data?.campaigns.find((c) => c.id === id)?.name ?? 'another campaign'} />}
 
       {lists.loading ? <p className="text-sm text-slate-500">Loading…</p> : !campaign ? (
         <div className="card text-sm text-slate-600">No campaigns yet. Add one here, or upload an Excel or CSV report on the Reports page.</div>

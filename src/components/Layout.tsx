@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase.ts'
 import ProfileSwitcher from './ProfileSwitcher.tsx'
 import Icon, { type IconName } from './Icon.tsx'
+import { loadLive } from './LivePanel.tsx'
 import { Powered } from './ui.tsx'
 
 const LINKS: [string, string, IconName][] = [
@@ -16,6 +17,13 @@ export default function Layout({ email }: { email: string }) {
   const user = email.replace('@dayparting.local', '')
   // Wide screens show a narrow icon bar. It opens on mouse over, keyboard focus or a first tap.
   const [rail, setRail] = useState(false)
+  const [live, setLive] = useState(false)
+  useEffect(() => {
+    const read = () => loadLive().then((t) => setLive(!!t), () => {})
+    read()
+    window.addEventListener('live-changed', read)
+    return () => window.removeEventListener('live-changed', read)
+  }, [pathname])
   const pointer = useRef('mouse')
   const narrow = rail ? '' : 'lg:opacity-0'
   return (
@@ -41,8 +49,17 @@ export default function Layout({ email }: { email: string }) {
       </header>
       {/* Secondary bar */}
       <div className="flex flex-wrap items-center gap-2 bg-navy-700 px-3 py-1.5 text-xs text-white sm:px-4">
-        <span className="badge bg-accent text-navy-900">Simulation</span>
-        Bid schedules do not change live bids on Amazon.
+        {live ? (
+          <>
+            <span className="badge bg-[#c40000] text-white">LIVE</span>
+            One campaign’s schedule is changing real bids on Amazon. Others are practice only.
+          </>
+        ) : (
+          <>
+            <span className="badge bg-accent text-navy-900">Simulation</span>
+            Bid schedules do not change live bids on Amazon.
+          </>
+        )}
       </div>
 
       {rail && <div className="fixed inset-x-0 top-[5.5rem] bottom-0 z-20 hidden lg:block lg:pointer-events-none pointer-coarse:pointer-events-auto!" onClick={() => setRail(false)} />}
@@ -59,7 +76,7 @@ export default function Layout({ email }: { email: string }) {
         onFocus={(e) => { if (e.target.matches(':focus-visible')) setRail(true) }}
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setRail(false) }}
         className={`fixed top-14 bottom-0 left-0 z-30 flex w-56 flex-col overflow-hidden border-r border-[#d5d9d9] bg-white transition-[translate,width] lg:visible lg:top-[5.5rem] lg:translate-x-0 ${rail ? 'lg:shadow-xl' : 'lg:w-14'} ${open ? 'translate-x-0' : 'invisible -translate-x-full'}`}>
-        <nav className="flex-1 overflow-y-auto py-2">
+        <nav className="flex-1 overflow-x-hidden overflow-y-auto py-2">
           {LINKS.map(([to, label, icon]) => (
             <NavLink key={to} to={to} end title={label} onClick={() => { setOpen(false); if (pointer.current !== 'mouse') setRail(false) }}
               className={({ isActive }) => `flex items-center gap-3 whitespace-nowrap border-l-4 px-4 py-2.5 text-sm ${isActive ? 'border-brand bg-[#edfdff] font-bold text-brand' : 'border-transparent hover:bg-[#f2f3f3]'}`}>
