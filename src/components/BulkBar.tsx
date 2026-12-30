@@ -7,6 +7,7 @@ import { loadCampaigns, loadSchedules, type Campaign, type Schedule } from '../l
 import { day, inr, today } from '../lib/format.ts'
 import { scheduleRows } from '../lib/scheduleRows.ts'
 import { callFunction, supabase } from '../lib/supabase.ts'
+import QuickSchedule from './QuickSchedule.tsx'
 import { Notice, useLoad } from './ui.tsx'
 
 /** More than this in one go is too easy to get wrong. */
@@ -34,6 +35,8 @@ export default function BulkBar({ selected, maxBid, onDone, onClear }: {
   const schedules: Schedule[] = saved.data?.schedules ?? []
   const tooMany = selected.length > LIMIT
   const navigate = useNavigate()
+  const [byTime, setByTime] = useState(false)
+  const inApp = selected.map((c) => appCampaigns.find((a) => a.name === c.name)).filter((a): a is Campaign => !!a)
 
   /** Opens the schedule form with the ticked campaigns already chosen. */
   function newSchedule() {
@@ -175,7 +178,8 @@ export default function BulkBar({ selected, maxBid, onDone, onClear }: {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm">Bid schedule (simulation)</span>
-        <button type="button" className="btn btn-primary" disabled={busy || saved.loading} onClick={newSchedule}>Set a new schedule</button>
+        <button type="button" className="btn btn-primary" aria-expanded={byTime} disabled={saved.loading || tooMany} onClick={() => setByTime((v) => !v)}>{byTime ? 'Close' : 'Set bid by time'}</button>
+        <button type="button" className="font-medium text-brand hover:underline" disabled={saved.loading} onClick={newSchedule}>More options</button>
         <span className="text-sm">or</span>
         <select className="input max-w-xs" aria-label="Copy schedule from" value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
           <option value="">Copy the schedule of…</option>
@@ -183,6 +187,8 @@ export default function BulkBar({ selected, maxBid, onDone, onClear }: {
         </select>
         <button type="button" className="btn btn-primary" disabled={busy || tooMany || !sourceId} onClick={copy}>Apply to selected</button>
       </div>
+      {byTime && !tooMany && !saved.loading &&
+        <QuickSchedule targets={inApp} schedules={schedules} maxBid={maxBid} missing={selected.length - inApp.length} onSaved={saved.reload} />}
       {tooMany && <Notice kind="warn">Select {LIMIT} campaigns or fewer at a time.</Notice>}
       {saved.error && <Notice kind="error">{saved.error}</Notice>}
       {message && <Notice kind={message.kind}>{message.text}</Notice>}
