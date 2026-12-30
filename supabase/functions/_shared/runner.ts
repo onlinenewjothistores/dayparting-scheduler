@@ -1,5 +1,5 @@
 // Scheduler loop, independent of the database client so it can be tested.
-import { istNow, plan, type CampaignLive, type ScheduleRules, type Snapshot } from './engine.ts'
+import { istNow, plan, validate, type CampaignLive, type ScheduleRules, type Snapshot } from './engine.ts'
 
 export interface Job {
   schedule_id: string
@@ -36,6 +36,15 @@ export async function runSchedules(
     let lastError = ''
     let newBid: number | null = null
     let done = false
+    // Never act on broken rules. Stopping and ended schedules still restore originals.
+    if (job.rules.state === 'active' && now.date <= job.rules.end_date) {
+      const problems = validate(job.rules)
+      if (problems.length) {
+        result.failures++
+        await store.logFailure(job, null, `Schedule not applied: ${problems.join(' ')}`.slice(0, 500), 1).catch(() => {})
+        continue
+      }
+    }
     for (let attempt = 1; attempt <= maxAttempts && !done; attempt++) {
       try {
         if (attempt > 1) {

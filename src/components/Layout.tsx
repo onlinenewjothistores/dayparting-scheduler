@@ -17,14 +17,14 @@ export default function Layout({ email }: { email: string }) {
   return (
     <div className="min-h-screen">
       {/* Top bar */}
-      <header className="sticky top-0 z-40 flex h-14 items-center gap-3 bg-navy-900 px-3 text-white sm:px-4">
+      <header className="sticky top-0 z-40 flex h-14 items-center gap-2 sm:gap-3 bg-navy-900 px-3 text-white sm:px-4">
         <button className="cursor-pointer text-2xl leading-none lg:hidden" onClick={() => setOpen((o) => !o)} aria-label="Open menu">☰</button>
         <span className="rounded-md bg-accent p-1.5 text-navy-900"><Icon name="schedule" className="size-4" /></span>
         <div className="leading-tight">
           <p className="font-bold">Dayparting Scheduler</p>
           <p className="hidden text-xs text-slate-300 sm:block">Sponsored Products</p>
         </div>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-1 sm:gap-3">
           <ProfileSwitcher />
           <span className="hidden text-xs text-slate-300 md:block">₹ INR · IST (Asia/Kolkata)</span>
           <span className="hidden text-right leading-tight sm:block" title={email}>

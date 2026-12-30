@@ -15,7 +15,7 @@ export default function ProfileSwitcher() {
   return (
     <label className="flex items-center gap-1.5 text-xs text-slate-300">
       <span className="hidden sm:block">Profile</span>
-      <select className="input w-auto max-w-44 py-1! text-[#0f1111]" value={current} disabled={busy || syncing}
+      <select className="input w-auto max-w-28 py-1! text-[#0f1111] sm:max-w-44" value={current} disabled={busy || syncing}
         title={syncing ? 'Wait for Sync all to finish' : `Profile ID ${current}`}
         onChange={async (e) => {
           setBusy(true)

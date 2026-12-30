@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from 'react'
 import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
-import { parseReport, parseSheets, TEMPLATE_CSV } from '../lib/csv.ts'
+import { hourlyClashes, parseReport, parseSheets, TEMPLATE_CSV } from '../lib/csv.ts'
 import { defaultRules, importRows, loadCampaigns, loadReport, loadSchedules } from '../lib/data.ts'
 import { acos, addDays, count, DAY_NAMES, day, hourLabel, inr, pct, today } from '../lib/format.ts'
 import { heatmap, slotReport, type Totals } from '../lib/summary.ts'
@@ -43,6 +43,17 @@ export default function Reports() {
         ? parseSheets(await (await import('read-excel-file/browser')).default(file))
         : parseReport(await file.text())
       if (!rows.length) throw new Error(errors[0] ?? 'No data rows found.')
+      // Ask before daily totals replace hour-by-hour data already saved.
+      const daysWithoutHour = rows.filter((r) => r.hour == null).map((r) => r.date).sort()
+      if (daysWithoutHour.length) {
+        const clashes = hourlyClashes(rows, (await loadReport(daysWithoutHour[0])).filter((r) => r.hour != null))
+        if (clashes && !confirm(`This file has no hour for ${clashes} campaign day(s) that already have hourly data.\n\nImporting will REPLACE the hourly data, and the heatmap will lose those days.\n\nReplace it?`)) {
+          setMessage({ kind: 'warn', text: 'Nothing was imported. Your hourly data is unchanged.' })
+          input.value = ''
+          setBusy(false)
+          return
+        }
+      }
       await importRows(rows)
       const dates = rows.map((r) => r.date).sort()
       setFrom(dates[0] < from ? dates[0] : from)

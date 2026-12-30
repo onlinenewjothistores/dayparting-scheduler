@@ -1,6 +1,7 @@
 // Reading and editing existing Sponsored Products entities (Amazon Ads API v1
 // query/* and update/*). Nothing here creates, archives or deletes.
 import { accessToken, API, headers, type Credentials } from './amazon.ts'
+import { bidProblem, DEFAULT_MAX_BID } from './limits.ts'
 
 type Fetch = typeof fetch
 export type Kind = 'campaign' | 'adGroup' | 'target'
@@ -80,7 +81,7 @@ export async function connect(c: Credentials, http: Fetch = fetch) {
     },
 
     /** Changes one field. Reads the current value first so the log is truthful. Never retried. */
-    async change(ch: Change): Promise<{ campaignName: string; before: number | string; after: number | string; label: string }> {
+    async change(ch: Change, limits: { maxBid?: number; confirmedLarge?: boolean } = {}): Promise<{ campaignName: string; before: number | string; after: number | string; label: string }> {
       const fields = [ch.state, ch.budget, ch.bid, ch.bidding].filter((v) => v !== undefined)
       if (fields.length !== 1) throw new Error('Change one thing at a time')
       if (ch.state && !['ENABLED', 'PAUSED'].includes(ch.state)) throw new Error('State must be ENABLED or PAUSED')
@@ -135,6 +136,8 @@ export async function connect(c: Credentials, http: Fetch = fetch) {
       }
       if (ch.bid !== undefined) {
         before = (ch.kind === 'adGroup' ? entity.bid?.defaultBid : entity.bid?.bid) ?? 0
+        const problem = bidProblem(Number(before), ch.bid, limits.maxBid ?? DEFAULT_MAX_BID, limits.confirmedLarge === true)
+        if (problem) throw new Error(problem)
         item.bid = ch.kind === 'adGroup' ? { defaultBid: ch.bid } : { bid: ch.bid }
       }
 

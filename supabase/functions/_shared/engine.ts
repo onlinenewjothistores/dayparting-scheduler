@@ -30,6 +30,9 @@ export const DEFAULTS = {
   days: [0, 1, 2, 3, 4, 5, 6],
 }
 
+/** No rule may set a bid below this many rupees. */
+export const MIN_BID = 1
+
 export const TIME_ZONE = 'Asia/Kolkata'
 
 export interface IstNow { date: string; minutes: number; day: number }
@@ -75,7 +78,7 @@ export function slotBid(base: number, max: number, slot: Slot | null): number {
   let factor = 1
   if (slot?.action === 'increase') factor = 1 + slot.percent / 100
   if (slot?.action === 'decrease') factor = 1 - slot.percent / 100
-  return Math.min(round2(base * factor), max)
+  return Math.max(MIN_BID, Math.min(round2(base * factor), max))
 }
 
 export interface Evaluation { bid: number; off: boolean; slot: Slot | null; daySelected: boolean }
@@ -151,8 +154,10 @@ export function plan(
     status = 'enabled'
     pausedByApp = false
   }
+  // On a day that is not selected, the campaign has its own bid and budget back.
+  const resting = !target.off && !target.daySelected
   return {
-    bid: target.bid, status, daily_budget: r.daily_budget,
+    bid: resting ? base.original_bid : target.bid, status, daily_budget: resting ? base.original_budget : r.daily_budget,
     snapshot: { ...base, paused_by_app: pausedByApp }, finalState: null,
   }
 }
@@ -164,20 +169,26 @@ export function validate(r: ScheduleRules): string[] {
   if (!r.start_date || !r.end_date) out.push('Choose a start date and an end date.')
   else if (r.end_date < r.start_date) out.push('End date is before the start date.')
   if (!r.days.length) out.push('Select at least one day.')
-  if (!(r.base_bid > 0)) out.push('Base bid must be more than ₹0.')
+  if (!(r.base_bid >= MIN_BID)) out.push(`Base bid must be at least ₹${MIN_BID}.`)
   if (!(r.max_bid >= r.base_bid)) out.push('Maximum bid cannot be lower than the base bid.')
   if (!(r.daily_budget > 0)) out.push('Daily budget must be more than ₹0.')
   if (r.auto_off && (!time.test(r.off_time) || !time.test(r.on_time) || r.off_time === r.on_time))
     out.push('Set different off and on times.')
 
   const used = new Array<number>(1440).fill(0)
+  if (!Array.isArray(r.slots) || r.slots.length > 48) return [...out, 'Slots must be a list of up to 48 entries.']
   r.slots.forEach((s, i) => {
     const n = `Slot ${i + 1}`
+    if (!s || typeof s !== 'object' || !['increase', 'decrease', 'none'].includes(s.action) || !(s.percent >= 0)) {
+      out.push(`${n}: choose a change and a percentage.`)
+      return
+    }
     if (!time.test(s.start) || !time.test(s.end) || s.start === s.end) {
       out.push(`${n}: start and end must be two different times.`)
       return
     }
     if (s.action !== 'none' && !(s.percent > 0)) out.push(`${n}: enter a percentage above 0.`)
+    if (s.action === 'increase' && s.percent > 900) out.push(`${n}: an increase can be at most 900%.`)
     if (s.action === 'decrease' && s.percent >= 100) out.push(`${n}: a decrease must be below 100%.`)
     for (let m = 0; m < 1440; m++) if (inWindow(m, s.start, s.end)) used[m]++
   })

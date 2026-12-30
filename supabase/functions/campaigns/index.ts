@@ -1,6 +1,7 @@
 import { withSupabase } from 'npm:@supabase/server@1'
 import { connect, type Change } from '../_shared/amazonLive.ts'
 import { readReport, startReport } from '../_shared/amazonReport.ts'
+import { DEFAULT_MAX_BID } from '../_shared/limits.ts'
 import { loadCredentials } from '../_shared/credentials.ts'
 import { istNow } from '../_shared/engine.ts'
 
@@ -82,7 +83,11 @@ export default {
       }
       const name = String(body.campaignName ?? '').slice(0, 200) || campaignId
       try {
-        const done = await amazon.change(change)
+        // The maximum is read from the signed-in user's account, not from this request.
+        const { data: me, error: meError } = await db.auth.admin.getUserById(userId)
+        if (meError) throw meError
+        const maxBid = Number(me.user?.user_metadata?.max_edit_bid) || DEFAULT_MAX_BID
+        const done = await amazon.change(change, { maxBid, confirmedLarge: body.confirmLarge === true })
         const what = change.budget !== undefined ? 'Daily budget' : change.bid !== undefined ? 'Bid' : change.bidding ? 'Bidding' : 'State'
         const isBid = change.bid !== undefined
         const { error } = await db.from('activity_log').insert({

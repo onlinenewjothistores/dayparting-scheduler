@@ -98,6 +98,12 @@ function parseTable([header, ...body]: string[][]): ParsedReport {
   const missing = ['date', 'campaign_name', 'clicks', 'spend'].filter((k) => !(k in index))
   if (missing.length) return { rows: [], skipped: 0, errors: [`Missing column(s): ${missing.join(', ').replace('_', ' ')}.`] }
 
+  // A summary report puts many days of totals on one line; importing it would count them as one day.
+  const [from, until] = [heads.indexOf('start date'), heads.indexOf('end date')]
+  if (from >= 0 && until >= 0 && body.some((c) => (c[until] ?? '').trim() !== '' &&
+      parseDate(c[until] ?? '') !== parseDate(c[from] ?? '')))
+    return { rows: [], skipped: 0, errors: ['Start Date and End Date differ, so this is a summary report. Download a daily report (Time unit: Daily) and upload that.'] }
+
   const merged = new Map<string, ReportRow>()
   const errors: string[] = []
   let skipped = 0
@@ -124,6 +130,12 @@ function parseTable([header, ...body]: string[][]): ParsedReport {
     merged.set(key, row)
   })
   return { rows: [...merged.values()], errors, skipped }
+}
+
+/** Days of a campaign where a row without an hour would replace stored hourly rows. */
+export function hourlyClashes(incoming: ReportRow[], storedHourly: { date: string; campaign_name: string }[]): number {
+  const stored = new Set(storedHourly.map((r) => `${r.date}|${r.campaign_name}`))
+  return new Set(incoming.filter((r) => r.hour == null).map((r) => `${r.date}|${r.campaign_name}`).filter((k) => stored.has(k))).size
 }
 
 export const TEMPLATE_CSV = `Date,Hour,Campaign Name,Impressions,Clicks,Spend,Orders,Sales

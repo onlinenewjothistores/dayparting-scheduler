@@ -23,7 +23,7 @@ export default function BidBar({ rules }: { rules: ScheduleRules }) {
   const describe = (minutes: number) => {
     const e = at(minutes)
     const t = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
-    return `${timeLabel(t)}: ${e.off ? 'Campaign off' : `bid ${inr(e.bid)}`}`
+    return `${timeLabel(t)}: ${e.off ? 'Campaign off' : e.daySelected ? `bid ${inr(e.bid)}` : 'day not selected, original bid and budget'}`
   }
 
   return (

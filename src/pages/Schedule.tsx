@@ -66,7 +66,7 @@ export default function Schedule() {
 
   const numberInput = (label: string, key: 'base_bid' | 'max_bid' | 'daily_budget') => (
     <label><span className="label">{label}</span>
-      <input className="input" type="number" min="0.01" step="0.01" required value={rules[key] || ''}
+      <input className="input" type="number" min={key === 'daily_budget' ? '0.01' : '1'} step="0.01" required value={rules[key] || ''}
         onChange={(e) => set({ [key]: Number(e.target.value) })} /></label>
   )
 

@@ -1,7 +1,8 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { Bidding, LiveCampaign, LiveDetails, State } from '../../supabase/functions/_shared/amazonLive.ts'
+import { DEFAULT_MAX_BID, isLargeIncrease } from '../../supabase/functions/_shared/limits.ts'
 import { inr } from '../lib/format.ts'
-import { callFunction } from '../lib/supabase.ts'
+import { callFunction, supabase } from '../lib/supabase.ts'
 import { Notice } from './ui.tsx'
 
 type Target = { kind: 'campaign' | 'adGroup' | 'target'; id: string }
@@ -75,6 +76,16 @@ export default function AmazonCampaigns() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string }>()
 
+  const [maxBid, setMaxBid] = useState(DEFAULT_MAX_BID)
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => setMaxBid(Number(data.user?.user_metadata?.max_edit_bid) || DEFAULT_MAX_BID))
+  }, [])
+  const saveMaxBid = (v: number) => run(async () => {
+    const { error } = await supabase.auth.updateUser({ data: { max_edit_bid: v } })
+    if (error) throw new Error(error.message)
+    setMaxBid(v)
+  })
+
   async function run(action: () => Promise<void>) {
     setBusy(true); setMessage(undefined)
     try { await action() } catch (e) { setMessage({ kind: 'error', text: (e as Error).message }) }
@@ -89,11 +100,16 @@ export default function AmazonCampaigns() {
     setOpen(id); run(() => fetchDetails(id))
   }
 
-  function change(c: LiveCampaign, target: Target, value: Value, what: string) {
+  function change(c: LiveCampaign, target: Target, value: Value, what: string, before?: number | null) {
+    const bid = 'bid' in value ? value.bid : undefined
+    if (bid !== undefined && bid > maxBid && bid > (before ?? 0))
+      return setMessage({ kind: 'error', text: `${inr(bid)} is above your maximum bid of ${inr(maxBid)}.` })
     if (!confirm(`This changes your LIVE Amazon ads.\n\nCampaign: ${c.name}\n${what}\n\nContinue?`)) return
+    const large = bid !== undefined && isLargeIncrease(before ?? 0, bid)
+    if (large && !confirm(`LARGE INCREASE\n\nThe bid goes from ${inr(before)} to ${inr(bid)}, which can raise your spend quickly.\n\nAre you sure?`)) return
     run(async () => {
       try {
-        const r = await callFunction<{ logged: boolean }>('campaigns', { action: 'change', campaignId: c.id, campaignName: c.name, ...target, ...value })
+        const r = await callFunction<{ logged: boolean }>('campaigns', { action: 'change', campaignId: c.id, campaignName: c.name, ...target, ...value, ...(large ? { confirmLarge: true } : {}) })
         setMessage({ kind: 'ok', text: r.logged ? 'Changed on Amazon.' : 'Changed on Amazon, but it could not be written to History.' })
       } finally {
         // Show what Amazon has now, whether or not the change worked.
@@ -126,6 +142,7 @@ export default function AmazonCampaigns() {
           {busy && !campaigns ? 'Loading…' : campaigns ? 'Reload' : 'Show campaigns'}
         </button>
       </div>
+      <p className="mt-2 text-sm">Maximum bid for edits: <Amount value={maxBid} label="maximum bid for edits" busy={busy} onSave={saveMaxBid} /></p>
       {message && <div className="mt-3"><Notice kind={message.kind}>{message.text}</Notice></div>}
       {campaigns && (
         <>
@@ -159,7 +176,7 @@ export default function AmazonCampaigns() {
                                 <div className="flex flex-wrap items-center gap-3">
                                   <b>{g.name}</b> <Badge state={g.state} />
                                   <span>Default bid: <Amount value={g.bid} label={`default bid of ${g.name}`} busy={busy}
-                                    onSave={(bid) => change(c, { kind: 'adGroup', id: g.id }, { bid }, `Ad group "${g.name}" default bid: ${inr(g.bid)} → ${inr(bid)}`)} /></span>
+                                    onSave={(bid) => change(c, { kind: 'adGroup', id: g.id }, { bid }, `Ad group "${g.name}" default bid: ${inr(g.bid)} → ${inr(bid)}`, g.bid)} /></span>
                                   {g.state !== 'ARCHIVED' && flip(c, { kind: 'adGroup', id: g.id }, g.state, `ad group "${g.name}"`)}
                                 </div>
                                 <p className="mt-2 text-slate-600">Products: {details.ads.filter((a) => a.adGroupId === g.id && a.state !== 'ARCHIVED').map((a) => `${a.product} (${words(a.state)})`).join(', ') || 'none'}</p>
@@ -172,7 +189,7 @@ export default function AmazonCampaigns() {
                                         <td>{words(t.match)}</td>
                                         <td><Badge state={t.state} /></td>
                                         <td>{t.negative ? '-' : <Amount value={t.bid} label={`bid for ${t.label}`} busy={busy}
-                                          onSave={(bid) => change(c, { kind: 'target', id: t.id }, { bid }, `Bid for "${t.label}": ${inr(t.bid)} → ${inr(bid)}`)} />}</td>
+                                          onSave={(bid) => change(c, { kind: 'target', id: t.id }, { bid }, `Bid for "${t.label}": ${inr(t.bid)} → ${inr(bid)}`, t.bid)} />}</td>
                                         <td>{!t.negative && flip(c, { kind: 'target', id: t.id }, t.state, `"${t.label}"`)}</td>
                                       </tr>
                                     ))}
