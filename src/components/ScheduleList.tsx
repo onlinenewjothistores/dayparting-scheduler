@@ -33,7 +33,7 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
     return () => window.removeEventListener('live-changed', live.reload)
   }, [])
   // From the reports already in the app (Sync all, or an upload). Nothing is asked of Amazon here.
-  const report = useLoad(() => loadReport(addDays(today(), -29)))
+  const report = useLoad(() => loadReport(addDays(today(), -13)))
   const spent = spentBy(report.data ?? [], today())
   const lastDay = (report.data ?? []).filter((r) => !r.is_sample).reduce((d, r) => (r.date > d ? r.date : d), '')
   const [open, setOpen] = useState('')
@@ -124,7 +124,7 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
                     ['Maximum bid', inr(s.max_bid)],
                   ].map(([k, v]) => <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="font-medium">{v}</dd></div>)}
                   <div>
-                    <dt className="text-xs text-slate-500">Spent and clicks, 30 days</dt>
+                    <dt className="text-xs text-slate-500">Spent and clicks, 14 days</dt>
                     <dd className="font-bold">{report.loading ? '…' : money ? `${inr(money.total)} · ${money.clicks.toLocaleString('en-IN')} clicks` : 'No data'}</dd>
                     {money && <dd className="text-xs text-slate-500">Today: {money.today === null ? 'not in yet' : `${inr(money.today.spend)} · ${money.today.clicks.toLocaleString('en-IN')} clicks`}</dd>}
                   </div>

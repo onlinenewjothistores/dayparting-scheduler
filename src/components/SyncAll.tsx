@@ -53,8 +53,7 @@ async function syncAll() {
     set({ done: status.done + 1 })
     const hourly = await report('hourly', 'the last 14 days by hour', current)
     set({ done: status.done + 1 })
-    const daily = await report('daily', 'the 46 days before that', current)
-    set({ done: status.done + 1, kind: 'ok', text: `Synced. ${campaigns}${hourly + daily} performance rows saved.` })
+    set({ done: status.done + 1, kind: 'ok', text: `Synced. ${campaigns}${hourly} performance rows saved.` })
   } catch (e) {
     set({ kind: 'error', text: `${campaigns}${(e as Error).message}` })
   }
@@ -75,7 +74,7 @@ export default function SyncAll({ onData }: { onData: () => void }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="card-title">Sync all from Amazon</h2>
-          <p className="text-sm text-slate-600">Brings campaigns and 60 days of clicks, spend, orders and sales into every page. Your ads are not changed.</p>
+          <p className="text-sm text-slate-600">Brings campaigns and the last 14 days of clicks, spend, orders and sales into every page. Your ads are not changed.</p>
         </div>
         <button type="button" className="btn btn-primary" disabled={s.busy} onClick={syncAll}>{s.busy ? 'Syncing…' : 'Sync all'}</button>
       </div>
