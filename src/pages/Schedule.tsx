@@ -5,6 +5,7 @@ import AddCampaign from '../components/AddCampaign.tsx'
 import BidBar from '../components/BidBar.tsx'
 import CalendarRules from '../components/CalendarRules.tsx'
 import LivePanel from '../components/LivePanel.tsx'
+import ScheduleList from '../components/ScheduleList.tsx'
 import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
 import { defaultRules, loadCampaigns, loadSchedules, type Schedule as Saved } from '../lib/data.ts'
 import { addDays, DAY_NAMES, day, inr, today } from '../lib/format.ts'
@@ -20,6 +21,17 @@ export default function Schedule() {
     const [campaigns, schedules] = await Promise.all([loadCampaigns(), loadSchedules()])
     return { campaigns, schedules }
   })
+  // The real status on Amazon (read only). The page works without it.
+  const amazon = useLoad(async () => {
+    const r = await callFunction<{ campaigns: { name: string; state: string }[] }>('campaigns', { action: 'list' })
+    return new Map(r.campaigns.map((c) => [c.name, c.state === 'ENABLED' ? 'Active' : 'Paused']))
+  })
+  const [show, setShow] = useState<'All' | 'Active' | 'Paused'>('All')
+  const statusOf = (name: string) => amazon.data ? amazon.data.get(name) ?? 'Not on Amazon' : ''
+  const [find, setFind] = useState('')
+  const shown = (name: string) => (show === 'All' || statusOf(name) === show) && name.toLowerCase().includes(find.trim().toLowerCase())
+  // The menu opens the list. The form opens for one campaign or for a new schedule.
+  const editing = params.has('campaign') || params.has('schedule')
   const campaignId = params.get('campaign') ?? lists.data?.campaigns[0]?.id ?? ''
   const campaign = lists.data?.campaigns.find((c) => c.id === campaignId)
   const all = lists.data?.schedules ?? []
@@ -48,7 +60,7 @@ export default function Schedule() {
   const [also, setAlso] = useState<string[]>(() => params.get('also')?.split(',').filter(Boolean) ?? [])
   const [keepOwn, setKeepOwn] = useState(true)
 
-  useEffect(() => { setRules(saved ?? fresh()) }, [campaignId, saved?.id, lists.data])
+  useEffect(() => { setRules(saved ?? fresh()) }, [campaignId, saved?.id, lists.data, editing])
 
   const set = (patch: Partial<ScheduleRules>) => setRules((r) => ({ ...r, ...patch }))
   const setSlot = (i: number, patch: Partial<Slot>) =>
@@ -58,6 +70,7 @@ export default function Schedule() {
     ...(clash ? [`These dates overlap your schedule of ${day(clash.start_date)} – ${day(clash.end_date)}. Choose other dates, or edit that one.`] : [])]
   const others = (lists.data?.campaigns ?? []).filter((c) => c.id !== campaignId)
   const extra = others.filter((c) => also.includes(c.id))
+  const listed = others.filter((c) => shown(c.name))
 
   async function apply(body: object, done: string) {
     try {
@@ -90,9 +103,8 @@ export default function Schedule() {
       .upsert([first, ...more.rows], { defaultToNull: false }).select('id, campaign_id')
     if (error) setMessage({ kind: 'error', text: error.message })
     else {
-      const id = data?.find((r) => r.campaign_id === campaign.id)?.id
-      if (id) setParams({ campaign: campaign.id, schedule: id })
       await apply({ action: 'run' }, count > 1 ? `Schedule saved for ${count} campaigns.` : 'Schedule saved.')
+      setAlso([]); setParams({}); window.scrollTo(0, 0)
     }
     lists.reload(); setBusy(false)
   }
@@ -102,13 +114,14 @@ export default function Schedule() {
     setBusy(true); setMessage(undefined)
     const { error } = await supabase.from('schedules').delete().eq('id', s.id)
     setMessage(error ? { kind: 'error', text: error.message } : { kind: 'ok', text: 'Schedule deleted.' })
-    setParams({ campaign: campaignId }); lists.reload(); setBusy(false)
+    setParams({}); lists.reload(); setBusy(false)
   }
 
   async function stop() {
     if (!saved || !confirm('Stop this schedule and restore the original bid, budget and status?')) return
     setBusy(true); setMessage(undefined)
     await apply({ action: 'stop', scheduleId: saved.id }, 'Stop requested.')
+    setParams({}); window.scrollTo(0, 0)
     lists.reload(); setBusy(false)
   }
 
@@ -120,43 +133,79 @@ export default function Schedule() {
 
   return (
     <>
-      <PageHeader title="Bid schedules" subtitle="Set when bids go up or down, and when a campaign turns off">
-        <button className="btn" onClick={() => setAdding((a) => !a)}>{adding ? 'Cancel' : 'Add campaign'}</button>
+      <PageHeader title={!editing ? 'Bid schedules' : saved ? 'Edit schedule' : 'New schedule'} subtitle="Set when bids go up or down, and when a campaign turns off">
+        {editing && <button type="button" className="btn" onClick={() => { setMessage(undefined); setAdding(false); setParams({}) }}>← All schedules</button>}
+        <button type="button" className="btn" onClick={() => { setAdding((v) => !v) }}>{adding ? 'Cancel' : 'Add campaign'}</button>
+        {!editing && <button type="button" className="btn btn-primary" disabled={!lists.data?.campaigns.length}
+          onClick={() => { setMessage(undefined); setParams({ schedule: 'new' }) }}>New schedule</button>}
       </PageHeader>
       {lists.error && <Notice kind="error">{lists.error}</Notice>}
       {message && <Notice kind={message.kind}>{message.text}</Notice>}
 
       {adding && <AddCampaign onAdded={(id) => { setAdding(false); setMessage(undefined); setParams({ campaign: id }); lists.reload() }} />}
 
-      {campaign && <LivePanel campaignId={campaign.id} campaignName={campaign.name}
+      {editing && campaign && <LivePanel campaignId={campaign.id} campaignName={campaign.name}
         running={mine.some((s) => s.state === 'active' && s.start_date <= today() && s.end_date >= today())}
         nameOf={(id) => lists.data?.campaigns.find((c) => c.id === id)?.name ?? 'another campaign'} />}
 
       {lists.loading ? <p className="text-sm text-slate-500">Loading…</p> : !campaign ? (
         <div className="card text-sm text-slate-600">No campaigns yet. Add one here, or upload an Excel or CSV report on the Reports page.</div>
+      ) : !editing ? (
+        <ScheduleList schedules={all} campaigns={lists.data!.campaigns} statusOf={statusOf} busy={busy} onDelete={remove}
+          onOpen={(x) => { setMessage(undefined); setParams({ campaign: x.campaign_id, schedule: x.id }); window.scrollTo(0, 0) }} />
       ) : (
         <form onSubmit={save} className="space-y-4">
           <section className="card">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              {(['All', 'Active', 'Paused'] as const).map((k) => (
+                <button key={k} type="button" aria-pressed={show === k} disabled={k !== 'All' && !amazon.data}
+                  className={`btn py-1.5 ${show === k ? 'border-brand! bg-[#edfdff]! font-bold text-brand' : ''}`} onClick={() => setShow(k)}>
+                  {k}{amazon.data && ` (${lists.data!.campaigns.filter((c) => k === 'All' || statusOf(c.name) === k).length})`}
+                </button>
+              ))}
+              <button type="button" className="btn py-1.5" disabled={amazon.loading} onClick={amazon.reload}>{amazon.loading ? 'Reading Amazon…' : 'Refresh status'}</button>
+              <input type="search" className="input min-w-48 flex-1" placeholder="Search campaigns" aria-label="Search campaigns"
+                value={find} onChange={(e) => setFind(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} />
+              {amazon.error && <span className="text-xs text-[#c40000]">Status not available: {amazon.error}</span>}
+            </div>
             <label className="block"><span className="label">Campaign</span>
-              <select className="input" value={campaignId} onChange={(e) => { setMessage(undefined); setParams({ campaign: e.target.value }) }}>
-                {lists.data!.campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <select className="input" value={campaignId} onChange={(e) => { setMessage(undefined); setParams(saved ? { campaign: e.target.value } : { campaign: e.target.value, schedule: 'new' }) }}>
+                {lists.data!.campaigns.filter((c) => c.id === campaignId || shown(c.name)).map((c) =>
+                  <option key={c.id} value={c.id}>{c.name}{statusOf(c.name) && ` — ${statusOf(c.name)}`}</option>)}
               </select></label>
             <p className="mt-2 text-sm text-slate-600">
-              Simulated now: <strong>{campaign.status === 'enabled' ? 'On' : 'Off'}</strong>, bid <strong>{inr(campaign.bid)}</strong>, budget <strong>{inr(campaign.daily_budget)}</strong>
+              {statusOf(campaign.name) && <>On Amazon: <strong>{statusOf(campaign.name)}</strong> · </>}Simulated now: <strong>{campaign.status === 'enabled' ? 'On' : 'Off'}</strong>, bid <strong>{inr(campaign.bid)}</strong>, budget <strong>{inr(campaign.daily_budget)}</strong>
               {saved && <> · Schedule: <strong>{STATE_TEXT[saved.state]}</strong></>}
             </p>
+            {find.trim() && (
+              <ul className="mt-2 max-h-48 overflow-y-auto rounded border border-[#d5d9d9] text-sm">
+                {lists.data!.campaigns.filter((c) => shown(c.name)).map((c) => (
+                  <li key={c.id}>
+                    <button type="button" className="block w-full cursor-pointer px-3 py-1.5 text-left wrap-anywhere hover:bg-[#edfdff]"
+                      onClick={() => { setFind(''); setMessage(undefined); setParams(saved ? { campaign: c.id } : { campaign: c.id, schedule: 'new' }) }}>
+                      {c.name}{statusOf(c.name) && ` — ${statusOf(c.name)}`}
+                    </button>
+                  </li>
+                ))}
+                {!lists.data!.campaigns.some((c) => shown(c.name)) && <li className="px-3 py-1.5 text-slate-500">No campaign matches.</li>}
+              </ul>
+            )}
             {others.length > 0 && (
               <details className="mt-3" open={extra.length > 0}>
                 <summary className="cursor-pointer text-sm font-bold">Apply to more campaigns ({extra.length} ticked)</summary>
                 <label className="mt-2 flex items-center gap-2 text-sm font-medium">
-                  <input type="checkbox" className="size-4" checked={extra.length === others.length}
-                    onChange={(e) => setAlso(e.target.checked ? others.map((c) => c.id) : [])} />Select all
+                  <input type="checkbox" className="size-4" checked={listed.length > 0 && listed.every((c) => also.includes(c.id))}
+                    onChange={(e) => setAlso(e.target.checked
+                      ? [...new Set([...also, ...listed.map((c) => c.id)])]
+                      : also.filter((id) => !listed.some((c) => c.id === id)))} />Select all shown ({listed.length})
                 </label>
                 <div className="mt-1 max-h-48 overflow-y-auto rounded border border-[#d5d9d9] p-2">
-                  {others.map((c) => (
+                  {listed.map((c) => (
                     <label key={c.id} className="flex items-center gap-2 py-1 text-sm wrap-anywhere">
                       <input type="checkbox" className="size-4 shrink-0" checked={also.includes(c.id)}
                         onChange={(e) => setAlso(e.target.checked ? [...also, c.id] : also.filter((id) => id !== c.id))} />{c.name}
+                      {statusOf(c.name) && <span className={`badge ml-auto shrink-0 ${statusOf(c.name) === 'Active' ? 'bg-green-100 text-green-800' : 'bg-slate-200 text-slate-700'}`}>{statusOf(c.name)}</span>}
                     </label>
                   ))}
                 </div>
@@ -166,30 +215,6 @@ export default function Schedule() {
                 </label>
               </details>
             )}
-          </section>
-
-          <section className="card">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="card-title">Schedules for this campaign ({mine.length})</h2>
-              <button type="button" className="btn" disabled={!saved} onClick={() => { setMessage(undefined); setParams({ campaign: campaignId, schedule: 'new' }) }}>New schedule</button>
-            </div>
-            <ul className="mt-2 divide-y divide-slate-100">
-              {mine.map((s) => {
-                const upcoming = s.state === 'active' && s.start_date > today()
-                const label = s.state !== 'active' ? STATE_TEXT[s.state] : upcoming ? 'Upcoming' : s.end_date < today() ? 'Ending' : 'Running'
-                return (
-                  <li key={s.id} className={`flex flex-wrap items-center gap-2 py-2 text-sm ${s.id === saved?.id ? 'font-bold' : ''}`}>
-                    <span>{day(s.start_date)} – {day(s.end_date)}</span>
-                    <span className="badge bg-slate-200 text-slate-700">{label}</span>
-                    <button type="button" className="font-medium text-brand hover:underline" aria-label={`Edit schedule of ${s.start_date}`}
-                      onClick={() => { setMessage(undefined); setParams({ campaign: campaignId, schedule: s.id }) }}>Edit</button>
-                    {(upcoming || s.state === 'stopped' || s.state === 'ended') &&
-                      <button type="button" className="font-medium text-[#c40000] hover:underline" disabled={busy} aria-label={`Delete schedule of ${s.start_date}`} onClick={() => remove(s)}>Delete</button>}
-                  </li>
-                )
-              })}
-            </ul>
-            <p className="mt-1 text-xs text-slate-500">{saved ? 'Editing the schedule shown in bold.' : 'Setting up a new schedule. Its dates must not overlap the others.'}</p>
           </section>
 
           <section className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
