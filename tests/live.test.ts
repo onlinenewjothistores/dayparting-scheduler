@@ -64,7 +64,7 @@ describe('live trial', () => {
     expect([w.bids.G, w.removed()]).toEqual([4, true])
   })
 
-  it('turns off and on in the off hours, but never turns on what you turned off', async () => {
+  it('turns off in the off hours and on again, even if you had paused it', async () => {
     const w = world()
     await w.run(at('00:30'))
     expect(w.campaign.state).toBe('PAUSED')
@@ -72,8 +72,19 @@ describe('live trial', () => {
     expect(w.campaign.state).toBe('ENABLED')
     const mine = world('PAUSED')
     await mine.run(at('00:30'))
-    await mine.run(at('03:05'))
     expect(mine.campaign.state).toBe('PAUSED')
+    await mine.run(at('03:05'))
+    expect(mine.campaign.state).toBe('ENABLED')
+  })
+
+  it('leaves a paused campaign alone when off and on is not ticked, or once live is stopped', async () => {
+    const manual = world('PAUSED')
+    await manual.run(at('12:00'), [{ ...rules, auto_off: false }])
+    expect(manual.campaign.state).toBe('PAUSED')
+    const stopped = world('PAUSED')
+    stopped.trial.wanted = false
+    await stopped.run(at('12:00'))
+    expect([stopped.campaign.state, stopped.removed()]).toEqual(['PAUSED', true])
   })
 
   it('keeps trying to restore when Amazon refuses, and records it', async () => {

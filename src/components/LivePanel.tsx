@@ -15,8 +15,9 @@ export async function loadLive(): Promise<LiveTrial | null> {
 }
 
 /** The switch that makes one campaign's schedule change real bids on Amazon. */
-export default function LivePanel({ campaignId, campaignName, running, nameOf }: {
+export default function LivePanel({ campaignId, campaignName, running, nameOf, onChanged }: {
   campaignId: string; campaignName: string; running: boolean; nameOf: (id: string) => string
+  onChanged: () => void
 }) {
   const live = useLoad(loadLive)
   const [busy, setBusy] = useState(false)
@@ -28,12 +29,14 @@ export default function LivePanel({ campaignId, campaignName, running, nameOf }:
     setBusy(true); setError('')
     try { await callFunction('scheduler', body) }
     catch (e) { setError((e as Error).message) }
-    live.reload(); setBusy(false)
+    live.reload(); setBusy(false); onChanged()
     window.dispatchEvent(new Event('live-changed'))
   }
 
   function start() {
-    if (!confirm(`REAL MONEY. The schedule of "${campaignName}" will change its real bids on Amazon, and turn it off and on.\n\n`
+    if (!confirm(`REAL MONEY. The schedule of "${campaignName}" will change its real bids on Amazon.\n\n`
+      + 'With "off and on automatically" ticked, it also switches the campaign off and ON, even if you paused it. '
+      + 'To keep it paused, stop live first.\n\n'
       + 'Your percentages are added to the bids Amazon has now. No bid goes above your maximum bid.\n'
       + 'There are no alerts if something fails, so check this page and Amazon.\n\nTurn live on?')) return
     send({ action: 'live-on', campaignId, acceptRisk: true })

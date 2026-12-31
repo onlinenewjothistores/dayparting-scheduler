@@ -92,8 +92,9 @@ export async function runTrial(t: Trial, schedules: Rules[], amazon: Amazon, sto
       await turn('PAUSED')
       await store.log(t, { note: 'LIVE: campaign turned off' })
     })
-  } else if (!off && t.paused_by_app) {
-    // Only a campaign this app turned off is turned back on.
+  } else if (!off && (t.paused_by_app || (campaign.state === 'PAUSED' && rules?.auto_off && target?.daySelected))) {
+    // While live with "off and on automatically" ticked, the schedule decides: on hours mean on,
+    // whoever paused it. Otherwise only a campaign this app turned off is turned back on.
     await attempt('Turn on', async () => {
       if (campaign.state === 'PAUSED') await turn('ENABLED')
       t.paused_by_app = false

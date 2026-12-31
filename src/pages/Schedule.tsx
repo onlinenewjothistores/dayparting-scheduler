@@ -146,12 +146,13 @@ export default function Schedule() {
 
       {editing && campaign && <LivePanel campaignId={campaign.id} campaignName={campaign.name}
         running={mine.some((s) => s.state === 'active' && s.start_date <= today() && s.end_date >= today())}
-        nameOf={(id) => lists.data?.campaigns.find((c) => c.id === id)?.name ?? 'another campaign'} />}
+        nameOf={(id) => lists.data?.campaigns.find((c) => c.id === id)?.name ?? 'another campaign'}
+        onChanged={amazon.reload} />}
 
       {lists.loading ? <p className="text-sm text-slate-500">Loading…</p> : !campaign ? (
         <div className="card text-sm text-slate-600">No campaigns yet. Add one here, or upload an Excel or CSV report on the Reports page.</div>
       ) : !editing ? (
-        <ScheduleList schedules={all} campaigns={lists.data!.campaigns} statusOf={statusOf} busy={busy} onDelete={remove}
+        <ScheduleList schedules={all} campaigns={lists.data!.campaigns} statusOf={statusOf} busy={busy} onDelete={remove} onChanged={amazon.reload}
           onOpen={(x) => { setMessage(undefined); setParams({ campaign: x.campaign_id, schedule: x.id }); window.scrollTo(0, 0) }} />
       ) : (
         <form onSubmit={save} className="space-y-4">

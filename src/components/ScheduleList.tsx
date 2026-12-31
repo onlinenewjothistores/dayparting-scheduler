@@ -15,9 +15,9 @@ function labelOf(s: Schedule) {
 }
 
 /** Every saved schedule, running ones first. */
-export default function ScheduleList({ schedules, campaigns, statusOf, busy, onOpen, onDelete }: {
+export default function ScheduleList({ schedules, campaigns, statusOf, busy, onOpen, onDelete, onChanged }: {
   schedules: Schedule[]; campaigns: Campaign[]; statusOf: (name: string) => string; busy: boolean
-  onOpen: (s: Schedule) => void; onDelete: (s: Schedule) => void
+  onOpen: (s: Schedule) => void; onDelete: (s: Schedule) => void; onChanged: () => void
 }) {
   const live = useLoad(loadLive)
   useEffect(() => {
@@ -31,7 +31,7 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
 
   return (
     <div className="space-y-4">
-      {liveId && <LivePanel campaignId="" campaignName="" running={false} nameOf={name} />}
+      {liveId && <LivePanel campaignId="" campaignName="" running={false} nameOf={name} onChanged={onChanged} />}
       {!rows.length ? (
         <div className="card text-sm text-slate-600">No schedules yet. Press <strong>New schedule</strong> to create one.</div>
       ) : (

@@ -7,6 +7,7 @@ import { loadReport, type StoredRow } from '../lib/data.ts'
 import { acos, count, day, inr, pct, today } from '../lib/format.ts'
 import { totals, zero, type Totals } from '../lib/summary.ts'
 import { callFunction, supabase } from '../lib/supabase.ts'
+import { loadLive } from './LivePanel.tsx'
 import BulkBar from './BulkBar.tsx'
 import Trend from './Trend.tsx'
 import { Notice } from './ui.tsx'
@@ -98,6 +99,16 @@ function BiddingForm({ campaign, busy, onSave }: { campaign: LiveCampaign; busy:
 }
 
 export default function AmazonCampaigns() {
+  // The campaign whose schedule is changing real bids, so the table can say so.
+  const [live, setLive] = useState<{ name: string; off: boolean }>()
+  useEffect(() => {
+    (async () => {
+      const trial = await loadLive()
+      if (!trial) return
+      const { data } = await supabase.from('campaigns').select('name').eq('id', trial.campaign_id).maybeSingle()
+      if (data) setLive({ name: data.name, off: trial.paused_by_app })
+    })().catch(() => {})
+  }, [])
   const [campaigns, setCampaigns] = useState<LiveCampaign[]>()
   const [details, setDetails] = useState<LiveDetails>()
   const [open, setOpen] = useState('')
@@ -329,6 +340,7 @@ export default function AmazonCampaigns() {
                       </td>
                       <td><button type="button" className="font-medium text-brand hover:underline" onClick={() => toggle(c.id)} aria-expanded={open === c.id}>
                         {open === c.id ? '▾' : '▸'} {c.name}</button>
+                        {live?.name === c.name && <span className="badge ml-2 bg-[#c40000] text-white">LIVE{live.off ? ' · off by schedule' : ''}</span>}
                         <span className="block pl-3 text-[11px] text-slate-500">{c.id}</span></td>
                       <td title={c.reasons.map(words).join(', ')}>{words(c.delivery || '-')}</td>
                       <td><Amount value={c.budget} label={`daily budget of ${c.name}`} busy={busy}
