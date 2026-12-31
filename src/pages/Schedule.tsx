@@ -126,11 +126,29 @@ export default function Schedule() {
     lists.reload(); setBusy(false)
   }
 
-  async function remove(s: Saved) {
-    if (!confirm(`Delete the schedule of ${day(s.start_date)} – ${day(s.end_date)}?`)) return
+  /** A running schedule is first taken off live and stopped, so Amazon is put back before it is deleted. */
+  async function remove(s: Saved, isLive = false) {
+    const running = s.state === 'active' && s.start_date <= today()
+    const name = lists.data?.campaigns.find((c) => c.id === s.campaign_id)?.name ?? 'this campaign'
+    if (!confirm(`Delete the schedule of ${name}, ${day(s.start_date)} – ${day(s.end_date)}?` + (isLive
+      ? '\n\nIt is LIVE. First live is turned off: the original bids are put back on Amazon, and a campaign the schedule turned off is switched ON.'
+      : ''))) return
     setBusy(true); setMessage(undefined)
-    const { error } = await supabase.from('schedules').delete().eq('id', s.id)
-    setMessage(error ? { kind: 'error', text: error.message } : { kind: 'ok', text: 'Schedule deleted.' })
+    try {
+      if (isLive) {
+        await callFunction('scheduler', { action: 'live-off', campaignId: s.campaign_id })
+        window.dispatchEvent(new Event('live-changed'))
+        if ((await loadLive()).some((t) => t.campaign_id === s.campaign_id))
+          throw new Error('Amazon is not fully put back yet, so nothing was deleted. Try Delete again in 5 minutes.')
+      }
+      if (running) await callFunction('scheduler', { action: 'stop', scheduleId: s.id })
+      const { data, error } = await supabase.from('schedules').delete().eq('id', s.id).select('id')
+      if (error) throw new Error(error.message)
+      if (!data.length) throw new Error('The schedule is still stopping, so it is not deleted yet. Try Delete again in 5 minutes.')
+      setMessage({ kind: 'ok', text: 'Schedule deleted.' })
+    } catch (e) {
+      setMessage({ kind: 'error', text: (e as Error).message })
+    }
     setParams({}); lists.reload(); setBusy(false)
   }
 

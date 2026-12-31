@@ -25,7 +25,7 @@ const time = (t: string) => {
 /** Every saved schedule, running ones first. */
 export default function ScheduleList({ schedules, campaigns, statusOf, busy, onOpen, onDelete, onChanged }: {
   schedules: Schedule[]; campaigns: Campaign[]; statusOf: (name: string) => string; busy: boolean
-  onOpen: (s: Schedule) => void; onDelete: (s: Schedule) => void; onChanged: () => void
+  onOpen: (s: Schedule) => void; onDelete: (s: Schedule, isLive: boolean) => void; onChanged: () => void
 }) {
   const live = useLoad(loadLive)
   useEffect(() => {
@@ -142,8 +142,8 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
                       {label === 'Running' && !isLive ? 'Edit or go live' : 'Edit'}
                     </button>
                     {isLive && <button type="button" className="btn" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? '' : s.id)}>{open === s.id ? 'Hide live bids' : 'Show live bids'}</button>}
-                    {(label === 'Upcoming' || label === 'Stopped' || label === 'Ended') &&
-                      <button type="button" className="btn btn-danger" disabled={busy} aria-label={`Delete schedule of ${title} ${s.start_date}`} onClick={() => onDelete(s)}>Delete</button>}
+                    {label !== 'Stopping' &&
+                      <button type="button" className="btn btn-danger" disabled={busy} aria-label={`Delete schedule of ${title} ${s.start_date}`} onClick={() => onDelete(s, isLive)}>Delete</button>}
                   </div>
                 </div>
                 <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-[#e7e7e7] pt-3 text-sm lg:grid-cols-5">
