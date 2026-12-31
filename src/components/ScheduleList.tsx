@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { loadReport, type Campaign, type Schedule } from '../lib/data.ts'
 import { addDays, day, inr, today } from '../lib/format.ts'
 import { spentBy } from '../lib/summary.ts'
-import { callFunction } from '../lib/supabase.ts'
+import { callFunction, supabase } from '../lib/supabase.ts'
 import LivePanel, { loadLive } from './LivePanel.tsx'
 import { Notice, Spinner, useLoad } from './ui.tsx'
 
@@ -34,6 +34,14 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
   }, [])
   // From the reports already in the app (Sync all, or an upload). Nothing is asked of Amazon here.
   const report = useLoad(() => loadReport(addDays(today(), -13)))
+  // When the server last copied Amazon's report, once an hour.
+  const sync = useLoad(async () => (await supabase.from('report_sync').select('synced_at,last_error').maybeSingle()).data as
+    { synced_at: string | null; last_error: string | null } | null)
+  useEffect(() => {
+    const timer = setInterval(() => { report.reload(); sync.reload() }, 5 * 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  const at = sync.data?.synced_at ? new Date(sync.data.synced_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''
   const spent = spentBy(report.data ?? [], today())
   const lastDay = (report.data ?? []).filter((r) => !r.is_sample).reduce((d, r) => (r.date > d ? r.date : d), '')
   const [open, setOpen] = useState('')
@@ -80,8 +88,9 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
       )}
       {rows.length > 0 && !report.loading && (
         <p className="text-xs text-slate-500">
-          {report.error ? `Spend is not available: ${report.error}` : lastDay ? `Spend is from your reports, up to ${day(lastDay)}.` : 'No spend data yet.'}
-          {' '}To update it, press <strong>Sync all</strong> in Campaign manager, then press F5 here. Amazon can be a few hours late.
+          {report.error ? `Spend is not available: ${report.error}` : lastDay ? `Spend is from Amazon's reports, up to ${day(lastDay)}.` : 'No spend data yet.'}
+          {at ? ` Updated by itself at ${at}.` : ''} The server asks Amazon every hour, and Amazon can be a few hours late.
+          {sync.data?.last_error && <span className="block text-[#c40000]">The last automatic update had a problem: {sync.data.last_error}</span>}
         </p>
       )}
       {!rows.length ? (
