@@ -15,7 +15,7 @@ export default function Ads() {
   const [adding, setAdding] = useState(false)
   const [search, setSearch] = useState('')
   const state = useLoad(async () => {
-    const [campaigns, schedules, rows] = await Promise.all([loadCampaigns(), loadSchedules(), loadReport(addDays(today(), -30))])
+    const [campaigns, schedules, rows] = await Promise.all([loadCampaigns(), loadSchedules(), loadReport(addDays(today(), -13))])
     return { campaigns, schedules, rows }
   })
   const performance = new Map<string, Totals>()
@@ -28,7 +28,7 @@ export default function Ads() {
 
   return (
     <>
-      <PageHeader title="Campaign manager" subtitle="Campaigns, bid schedules and the last 30 days of performance">
+      <PageHeader title="Campaign manager" subtitle="Campaigns, bid schedules and the last 14 days of performance">
         <RefreshButton busy={state.refreshing} onClick={state.reload} />
         <button className="btn btn-primary" onClick={() => setAdding((a) => !a)}>
           {adding ? 'Cancel' : <><Icon name="plus" className="size-4" /> Add existing campaign</>}
@@ -39,7 +39,9 @@ export default function Ads() {
       {state.error && <Notice kind="error">{state.error}</Notice>}
       {adding && <AddCampaign onAdded={() => { setAdding(false); state.reload() }} />}
       <div className="card">
-        <input className="input mb-3 max-w-xs" type="search" placeholder="Find a campaign" aria-label="Find a campaign"
+        <h2 className="card-title">Campaigns saved in this app</h2>
+        <p className="mb-3 text-sm text-slate-600">This box searches by name only. To search by campaign ID, use the box under "Campaigns on Amazon".</p>
+        <input className="input mb-3 max-w-xs" type="search" placeholder="Search by name only" aria-label="Find a campaign"
           value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="overflow-x-auto">
           <table className="table">

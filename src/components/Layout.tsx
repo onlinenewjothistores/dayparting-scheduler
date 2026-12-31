@@ -10,7 +10,7 @@ import { Powered } from './ui.tsx'
 
 const LINKS: [string, string, IconName][] = [
   ['/', 'Dashboard', 'dashboard'], ['/ads', 'Campaign manager', 'ads'], ['/schedule', 'Bid schedules', 'schedule'],
-  ['/reports', 'Reports', 'reports'], ['/activity', 'History', 'activity'], ['/settings', 'Settings', 'settings'],
+  ['/keywords', 'Campaign analytics', 'eye'], ['/reports', 'Reports', 'reports'], ['/activity', 'History', 'activity'], ['/settings', 'Settings', 'settings'],
 ]
 
 export default function Layout({ email }: { email: string }) {

@@ -40,13 +40,60 @@ async function accountId(c: Credentials, http: Fetch, token: string): Promise<st
 }
 
 export async function startReport(c: Credentials, grain: Grain, startDate: string, endDate: string, http: Fetch = fetch): Promise<string> {
+  return create(c, ['date.value', ...(grain === 'hourly' ? ['hour.value'] : []), ...FIELDS], startDate, endDate, http)
+}
+
+/** Keyword, search term and product reports. Field IDs are from Amazon's reporting guides. */
+export const TERMS = {
+  keywords: ['targeting.value', 'targetingMatchType.value'],
+  searchTerms: ['searchTerm.value', 'targeting.value'],
+  // The first two are what is shown: ASIN and SKU. Amazon asks for the marketplace with the ASIN.
+  products: ['advertisedProduct.id', 'advertisedProductSku.value', 'advertisedProductMarketplace.value'],
+} as const
+export type TermKind = keyof typeof TERMS
+/** `by` is the match type of a keyword, the keyword a search term matched, or a product's SKU. */
+export interface TermRow {
+  campaign: string; value: string; by: string
+  impressions: number; clicks: number; spend: number; orders: number; sales: number
+}
+
+export const startTerms = (c: Credentials, kind: TermKind, startDate: string, endDate: string, http: Fetch = fetch) =>
+  create(c, ['date.value', ...FIELDS, ...TERMS[kind]], startDate, endDate, http)
+
+export async function readTerms(c: Credentials, reportId: string, kind: TermKind, http: Fetch = fetch):
+  Promise<{ status: Status; reason?: string; rows?: TermRow[] }> {
+  const { status, reason, raw } = await download(c, reportId, http)
+  return raw ? { status, rows: toTerms(raw, kind) } : { status, reason }
+}
+
+/** All days added together: one row per campaign and keyword (or search term), highest spend first. */
+export function toTerms(raw: Record<string, unknown>[], kind: TermKind): TermRow[] {
+  const [valueField, byField] = TERMS[kind]
+  if (raw.length && !raw.some((r) => r[valueField]))
+    throw new Error(`Amazon sent a report row in an unexpected format: ${JSON.stringify(raw[0]).slice(0, 300)}`)
+  const out = new Map<string, TermRow>()
+  for (const r of raw) {
+    const campaign = String(r['campaign.name'] ?? ''), value = String(r[valueField] ?? ''), by = String(r[byField] ?? '')
+    if (!value) continue
+    const key = JSON.stringify([campaign, value, by])
+    const row = out.get(key) ?? { campaign, value, by, impressions: 0, clicks: 0, spend: 0, orders: 0, sales: 0 }
+    const n = (field: string) => Number(r[`metric.${field}`] ?? 0) || 0
+    row.impressions += n('impressions'); row.clicks += n('clicks'); row.orders += n('purchases')
+    row.spend = Math.round((row.spend + n('totalCost')) * 100) / 100
+    row.sales = Math.round((row.sales + n('sales')) * 100) / 100
+    out.set(key, row)
+  }
+  return [...out.values()].sort((a, b) => b.spend - a.spend || b.clicks - a.clicks)
+}
+
+async function create(c: Credentials, fields: string[], startDate: string, endDate: string, http: Fetch): Promise<string> {
   const token = await accessToken(c, http)
   const data = await call(c, http, token, 'create/reports', {
     accessRequestedAccounts: [{ advertiserAccountId: await accountId(c, http, token) }],
     reports: [{
       format: 'GZIP_JSON',
       periods: [{ datePeriod: { startDate, endDate } }],
-      query: { fields: ['date.value', ...(grain === 'hourly' ? ['hour.value'] : []), ...FIELDS] },
+      query: { fields },
     }],
   })
   const id = data.success?.[0]?.report?.reportId
@@ -55,7 +102,14 @@ export async function startReport(c: Credentials, grain: Grain, startDate: strin
 }
 
 export async function readReport(c: Credentials, reportId: string, grain: Grain, http: Fetch = fetch):
-  Promise<{ status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'; reason?: string; rows?: PerfRow[] }> {
+  Promise<{ status: Status; reason?: string; rows?: PerfRow[] }> {
+  const { status, reason, raw } = await download(c, reportId, http)
+  return raw ? { status, rows: toRows(raw, grain) } : { status, reason }
+}
+
+type Status = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
+async function download(c: Credentials, reportId: string, http: Fetch):
+  Promise<{ status: Status; reason?: string; raw?: Record<string, unknown>[] }> {
   const token = await accessToken(c, http)
   const data = await call(c, http, token, 'retrieve/reports', { reportIds: [reportId] })
   const report = data.success?.[0]?.report
@@ -68,7 +122,7 @@ export async function readReport(c: Credentials, reportId: string, grain: Grain,
     const text = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text()
     for (const row of parseJson(text)) raw.push(row)
   }
-  return { status: 'COMPLETED', rows: toRows(raw, grain) }
+  return { status: 'COMPLETED', raw }
 }
 
 /** A JSON array, or one JSON object per line. */

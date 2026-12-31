@@ -44,6 +44,16 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
   const at = sync.data?.synced_at ? new Date(sync.data.synced_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''
   const spent = spentBy(report.data ?? [], today())
   const lastDay = (report.data ?? []).filter((r) => !r.is_sample).reduce((d, r) => (r.date > d ? r.date : d), '')
+  // Saved with your sign-in. ACOS above it means the ads cost more than the profit.
+  const [margin, setMargin] = useState('')
+  const [marginNote, setMarginNote] = useState('')
+  useEffect(() => { supabase.auth.getUser().then(({ data }) => setMargin(String(data.user?.user_metadata?.margin_percent ?? ''))) }, [])
+  async function saveMargin() {
+    const v = Number(margin)
+    if (margin && !(v >= 1 && v <= 99)) return setMarginNote('Enter a number from 1 to 99')
+    const { error } = await supabase.auth.updateUser({ data: { margin_percent: margin ? v : null } })
+    setMarginNote(error ? error.message : 'Saved')
+  }
   const [open, setOpen] = useState('')
   const [sending, setSending] = useState(false)
   const [note, setNote] = useState<{ kind: 'ok' | 'error' | 'warn'; text: string }>()
@@ -93,6 +103,15 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
           {sync.data?.last_error && <span className="block text-[#c40000]">The last automatic update had a problem: {sync.data.last_error}</span>}
         </p>
       )}
+      {rows.length > 0 && (
+        <div className="card flex flex-wrap items-center gap-2 text-sm">
+          <label className="flex items-center gap-2">Your profit margin before ads
+            <input className="input w-24!" inputMode="decimal" aria-label="Profit margin percent" value={margin}
+              onChange={(e) => { setMargin(e.target.value); setMarginNote('') }} />%</label>
+          <button type="button" className="btn" onClick={saveMargin}>Save margin</button>
+          <span className="text-slate-500">{marginNote || 'Campaigns with ACOS above this are marked in red.'}</span>
+        </div>
+      )}
       {!rows.length ? (
         <div className="card text-sm text-slate-600">No schedules yet. Press <strong>New schedule</strong> to create one.</div>
       ) : (
@@ -101,6 +120,8 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
             const label = labelOf(s)
             const title = name(s.campaign_id)
             const money = spent.get(title)
+            const cost = money?.sales ? Math.round((money.total / money.sales) * 100) : null
+            const loss = !!money && Number(margin) > 0 && (money.sales ? (money.total / money.sales) * 100 > Number(margin) : money.total > 0)
             const status = statusOf(title)
             const isLive = liveIds.has(s.campaign_id) && (label === 'Running' || label === 'Stopping')
             return (
@@ -135,6 +156,8 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
                   <div>
                     <dt className="text-xs text-slate-500">Spent and clicks, 14 days</dt>
                     <dd className="font-bold">{report.loading ? '…' : money ? `${inr(money.total)} · ${money.clicks.toLocaleString('en-IN')} clicks` : 'No data'}</dd>
+                    {money && <dd className={`text-xs font-bold ${loss ? 'text-[#c40000]' : 'text-slate-600'}`}>
+                      {cost === null ? 'No ad sales' : `ACOS ${cost}%`} · {money.orders} orders{loss ? ' · above your margin' : ''}</dd>}
                     {money && <dd className="text-xs text-slate-500">Today: {money.today === null ? 'not in yet' : `${inr(money.today.spend)} · ${money.today.clicks.toLocaleString('en-IN')} clicks`}</dd>}
                   </div>
                 </dl>

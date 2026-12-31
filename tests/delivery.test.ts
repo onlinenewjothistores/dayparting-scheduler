@@ -11,3 +11,9 @@ it('warns only for a switched on campaign that Amazon is not showing', () => {
   expect(c('NOT_DELIVERING', ['ADVERTISER_PAYMENT_FAILURE'])).toMatch(/^Payment or balance problem/)
   expect(c('NOT_DELIVERING', ['SOMETHING_NEW'])).toMatch(/^Not delivering.*something new/)
 })
+
+it('says when the whole ad account or the portfolio is the limit', () => {
+  expect(c('NOT_DELIVERING', ['ADVERTISER_OUT_OF_BUDGET'])).toMatch(/^Your whole Amazon ad account/)
+  expect(c('NOT_DELIVERING', ['PORTFOLIO_OUT_OF_BUDGET'])).toMatch(/^The portfolio/)
+  expect(c('NOT_DELIVERING', ['ADVERTISER_OUT_OF_POSTPAY_CREDIT_LIMIT'])).toMatch(/^Payment or balance/)
+})

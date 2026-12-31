@@ -9,6 +9,7 @@ import { configured, keyIsSecret, supabase } from './lib/supabase.ts'
 import Ads from './pages/Ads.tsx'
 import Activity from './pages/Activity.tsx'
 import Dashboard from './pages/Dashboard.tsx'
+import Keywords from './pages/Keywords.tsx'
 import Login from './pages/Login.tsx'
 import Reports from './pages/Reports.tsx'
 import Schedule from './pages/Schedule.tsx'
@@ -46,6 +47,7 @@ function App() {
             <Route index element={<Dashboard />} />
             <Route path="ads" element={<Ads />} />
             <Route path="schedule" element={<Schedule />} />
+            <Route path="keywords" element={<Keywords />} />
             <Route path="reports" element={<Reports />} />
             <Route path="activity" element={<Activity />} />
             <Route path="settings" element={<Settings />} />

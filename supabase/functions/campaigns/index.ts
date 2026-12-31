@@ -1,6 +1,6 @@
 import { withSupabase } from 'npm:@supabase/server@1'
 import { connect, type Change } from '../_shared/amazonLive.ts'
-import { readReport, startReport } from '../_shared/amazonReport.ts'
+import { readReport, readTerms, startReport, startTerms, TERMS, type TermKind } from '../_shared/amazonReport.ts'
 import { DEFAULT_MAX_BID } from '../_shared/limits.ts'
 import { loadCredentials } from '../_shared/credentials.ts'
 import { istNow } from '../_shared/engine.ts'
@@ -15,10 +15,17 @@ export default {
     try {
       const body = await req.json()
       const id = (v: unknown) => (typeof v === 'string' && /^[\w.-]{1,80}$/.test(v) ? v : '')
-      if (!['list', 'details', 'change', 'sync', 'report-start', 'report-status'].includes(body.action)) return fail('Unknown action')
+      if (!['list', 'details', 'change', 'sync', 'report-start', 'report-status', 'terms-start', 'terms-check'].includes(body.action)) return fail('Unknown action')
 
       const { credentials, missing } = await loadCredentials(db, userId)
       if (!credentials) return fail(`Add your Amazon API details in Settings first. Missing: ${missing.join(', ')}.`)
+
+      // Amazon prepares one report at a time, so Sync all and the hourly sync share it.
+      const waiting = async () => {
+        const { data } = await db.from('report_sync').select('report_id, requested_at')
+          .eq('user_id', userId).eq('profile_id', credentials.profileId).maybeSingle()
+        return data?.report_id && Date.now() - Date.parse(data.requested_at) < 60 * 60_000 ? String(data.report_id) : ''
+      }
 
       if (body.action === 'report-start' || body.action === 'report-status') {
         const grain = body.grain === 'hourly' ? 'hourly' : 'daily'
@@ -31,7 +38,50 @@ export default {
         const today = istNow().date
         const back = (days: number) => new Date(Date.parse(today) - days * 86_400_000).toISOString().slice(0, 10)
         const [from, to] = grain === 'hourly' ? [back(13), today] : [back(59), back(14)]
-        return Response.json({ reportId: await startReport(credentials, grain, from, to) })
+        const shared = grain === 'hourly' ? await waiting() : ''
+        if (shared) return Response.json({ reportId: shared })
+        const reportId = await startReport(credentials, grain, from, to)
+        if (grain === 'hourly') await db.from('report_sync').upsert(
+          { user_id: userId, profile_id: credentials.profileId, report_id: reportId, requested_at: new Date().toISOString() },
+          { onConflict: 'user_id,profile_id' })
+        return Response.json({ reportId })
+      }
+
+      // Keywords and search terms, asked for with a button. Reads from Amazon; saves only the figures.
+      if (body.action === 'terms-start' || body.action === 'terms-check') {
+        if (!Object.hasOwn(TERMS, body.kind)) return fail('Unknown report')
+        const kind = body.kind as TermKind
+        const key = { user_id: userId, profile_id: credentials.profileId, kind }
+        const save = async (values: object) => {
+          const { error } = await db.from('term_reports').upsert({ ...key, ...values }, { onConflict: 'user_id,profile_id,kind' })
+          if (error) throw error
+        }
+        const { data: row, error } = await db.from('term_reports').select('report_id, requested_at').match(key).maybeSingle()
+        if (error) throw error
+        const old = !row?.requested_at || Date.now() - Date.parse(row.requested_at) >= 60 * 60_000
+
+        if (body.action === 'terms-start') {
+          if (row?.report_id && !old) return Response.json({ waiting: true })
+          if (await waiting()) return fail('The hourly update is using Amazon right now. Try again in a few minutes.')
+          const today = istNow().date
+          const from = new Date(Date.parse(today) - 13 * 86_400_000).toISOString().slice(0, 10)
+          await save({ report_id: await startTerms(credentials, kind, from, today), requested_at: new Date().toISOString(), last_error: null })
+          return Response.json({ waiting: true })
+        }
+        if (!row?.report_id) return Response.json({ waiting: false })
+        let report
+        try {
+          report = await readTerms(credentials, row.report_id, kind)
+        } catch (e) {
+          const message = (e as Error).message
+          if (old || message.includes('unexpected format')) await save({ report_id: null, last_error: message.slice(0, 500) })
+          throw e
+        }
+        if (report.status === 'COMPLETED') await save({ report_id: null, synced_at: row.requested_at, rows: report.rows!.slice(0, 5000), last_error: null })
+        else if (report.status === 'FAILED') await save({ report_id: null, last_error: `Amazon could not prepare the report: ${report.reason ?? 'no reason given'}`.slice(0, 500) })
+        else if (old) await save({ report_id: null, last_error: 'Amazon took more than an hour to prepare the report' })
+        else return Response.json({ waiting: true })
+        return Response.json({ waiting: false })
       }
 
       const amazon = await connect(credentials)

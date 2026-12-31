@@ -76,3 +76,19 @@ it('SQL 009: only the server can import; the website can only look at its own pr
   await expect(db.exec(run)).rejects.toThrow(/permission/)
   await expect(db.exec(`update public.report_sync set report_id = 'x'`)).rejects.toThrow(/permission/)
 }, 60000)
+
+it('SQL 010: keyword figures can only be written by the server and read for the profile in use', async () => {
+  const db = new PGlite()
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth; create table auth.users (id uuid primary key);
+    create function auth.uid() returns uuid language sql as $$ select '00000000-0000-0000-0000-00000000000a'::uuid $$;
+    grant usage on schema auth to authenticated, service_role; grant execute on function auth.uid() to authenticated, service_role;
+    create function public.current_profile() returns text language sql as $$ select 'P' $$;
+    insert into auth.users values (auth.uid());`)
+  await db.exec(readFileSync('supabase/migrations/010_term_reports.sql', 'utf8'))
+  await db.exec('set role service_role')
+  await db.exec(`insert into public.term_reports (user_id, profile_id, kind) values (auth.uid(), 'P', 'keywords'), (auth.uid(), 'OTHER', 'keywords')`)
+  await db.exec('reset role; set role authenticated')
+  expect((await db.query('select * from public.term_reports')).rows.length).toBe(1)
+  await expect(db.exec(`update public.term_reports set rows = '[]'`)).rejects.toThrow(/permission/)
+}, 60000)
