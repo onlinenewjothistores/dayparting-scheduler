@@ -90,8 +90,8 @@ export async function runLive(db: Db, userId?: string): Promise<number> {
 }
 
 /** Switches live on for each campaign, matched by name to exactly one campaign on Amazon. */
-export async function startTrials(db: Db, userId: string, campaignIds: string[]): Promise<{ started: number; problems: string[] }> {
-  const today = istNow().date
+export async function startTrials(db: Db, userId: string, campaignIds: string[], at = new Date()): Promise<{ started: number; problems: string[] }> {
+  const today = istNow(at).date
   const { profileId, amazon } = await open(db, userId)
   let started = 0
   const problems: string[] = []
@@ -115,4 +115,93 @@ export async function startTrials(db: Db, userId: string, campaignIds: string[])
     started++
   }
   return { started, problems }
+}
+
+/** Turns live on for ticked schedules whose start date has come. The tick is used once. */
+export async function startDue(db: Db, at = new Date()): Promise<void> {
+  const today = istNow(at).date
+  const { data: due, error } = await db.from('schedules').select('id, user_id, campaign_id, hold, campaigns!inner(name)')
+    .eq('auto_live', true).eq('state', 'active').lte('start_date', today).gte('end_date', today)
+  if (error) throw error
+  type Due = { id: string; user_id: string; campaign_id: string; hold?: boolean; campaigns: { name: string } }
+  const rows = due as Due[]
+  for (const userId of new Set(rows.map((r) => r.user_id))) {
+    const mine = rows.filter((r) => r.user_id === userId)
+    let problems: string[] = []
+    let failed = ''
+    try { problems = (await startTrials(db, userId, mine.map((r) => r.campaign_id), at)).problems }
+    catch (e) { failed = (e as Error).message }
+    const { data: trials, error: trialError } = await db.from('live_trial').select('campaign_id, wanted').eq('user_id', userId)
+    if (trialError) throw trialError
+    const live = new Set((trials as { campaign_id: string; wanted: boolean }[]).filter((t) => t.wanted).map((t) => t.campaign_id))
+    for (const r of mine) {
+      const why = failed || problems.find((p) => p.startsWith(`${r.campaigns.name}: `))?.slice(r.campaigns.name.length + 2) || 'Could not turn live on'
+      // It was kept paused for this schedule: tell the live code, so that it switches it on at the on time.
+      if (r.hold && live.has(r.campaign_id)) {
+        const { error: heldError } = await db.from('live_trial').update({ paused_by_app: true }).eq('user_id', userId).eq('campaign_id', r.campaign_id)
+        if (heldError) throw heldError
+      }
+      const { error: saveError } = await db.from('schedules')
+        .update(live.has(r.campaign_id) ? { auto_live: false, auto_live_note: null, hold: false, hold_paused: false } : { auto_live_note: why.slice(0, 500) })
+        .eq('id', r.id)
+      if (saveError) throw saveError
+    }
+  }
+}
+
+/**
+ * "Keep paused until the start date". Pauses the campaign while a ticked schedule has not started,
+ * and switches it on again if the tick is removed. Only a campaign this app paused is switched on.
+ */
+export async function holdStep(db: Db, userId?: string, at = new Date()): Promise<void> {
+  const today = istNow(at).date
+  type Held = { id: string; user_id: string; campaign_id: string; state: string; start_date: string; end_date: string
+    auto_live: boolean; hold: boolean; hold_paused: boolean; campaigns: { name: string; profile_id: string } }
+  const found = new Map<string, Held>()
+  for (const column of ['hold', 'hold_paused']) {
+    let q = db.from('schedules').select('*, campaigns!inner(name, profile_id)').eq(column, true)
+    if (userId) q = q.eq('user_id', userId)
+    const { data, error } = await q
+    if (error) throw error
+    for (const s of data as Held[]) found.set(s.id, s)
+  }
+  const connections = new Map<string, Promise<Connection>>()
+  for (const s of found.values()) {
+    const save = async (values: object) => {
+      const { error } = await db.from('schedules').update(values).eq('id', s.id)
+      if (error) throw error
+    }
+    try {
+      const wanted = s.hold && s.state === 'active' && s.start_date > today
+      // On the start date a ticked schedule is taken over by startDue; it stays paused until then.
+      const handover = s.hold && s.state === 'active' && s.auto_live && s.start_date <= today && s.end_date >= today
+      if (handover || (!wanted && !s.hold_paused)) continue
+      const { data: trials, error } = await db.from('live_trial').select('campaign_id').eq('user_id', s.user_id).eq('campaign_id', s.campaign_id)
+      if (error) throw error
+      // A live campaign is controlled by its running schedule.
+      if (trials.length) { if (s.hold_paused) await save({ hold_paused: false }); continue }
+      if (!connections.has(s.user_id)) connections.set(s.user_id, open(db, s.user_id))
+      const { profileId, amazon } = await connections.get(s.user_id)!
+      if (s.campaigns.profile_id !== profileId) throw new Error('Switch back to the profile of this campaign')
+      const matches = (await amazon.campaigns()).filter((c) => c.name === s.campaigns.name)
+      if (matches.length !== 1) throw new Error(matches.length ? 'two campaigns on Amazon have this name' : 'not found on Amazon')
+      const campaign = matches[0]
+      const turn = (state: 'ENABLED' | 'PAUSED') => amazon.change({ kind: 'campaign', id: campaign.id, campaignId: campaign.id, state })
+      const who = { user_id: s.user_id, campaign_id: s.campaign_id, campaign_name: s.campaigns.name } as Trial
+      if (wanted && campaign.state === 'ENABLED') {
+        await save({ hold_paused: true }) // written down BEFORE Amazon is called
+        await turn('PAUSED')
+        await store(db).log(who, { note: 'LIVE: campaign paused until its start date' })
+      } else if (!wanted) {
+        if (campaign.state === 'PAUSED') {
+          await turn('ENABLED')
+          await store(db).log(who, { note: 'LIVE: campaign turned back on, no longer kept paused' })
+        }
+        await save({ hold_paused: false })
+      }
+      await save({ auto_live_note: null })
+    } catch (e) {
+      await save({ auto_live_note: String((e as Error).message).slice(0, 500) }).catch(() => {})
+    }
+  }
 }

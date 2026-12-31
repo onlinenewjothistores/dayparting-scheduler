@@ -23,9 +23,9 @@ const time = (t: string) => {
 }
 
 /** Every saved schedule, running ones first. */
-export default function ScheduleList({ schedules, campaigns, statusOf, busy, onOpen, onDelete, onChanged }: {
+export default function ScheduleList({ schedules, campaigns, statusOf, busy, onOpen, onDelete, onChanged, onReload }: {
   schedules: Schedule[]; campaigns: Campaign[]; statusOf: (name: string) => string; busy: boolean
-  onOpen: (s: Schedule) => void; onDelete: (s: Schedule, isLive: boolean) => void; onChanged: () => void
+  onOpen: (s: Schedule) => void; onDelete: (s: Schedule, isLive: boolean) => void; onChanged: () => void; onReload: () => void
 }) {
   const live = useLoad(loadLive)
   useEffect(() => {
@@ -77,6 +77,25 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
   function stopAll() {
     if (!confirm('Stop live for ALL campaigns? Original bids are put back, and campaigns a schedule turned off are switched ON again.')) return
     send({ action: 'live-off' }, 'Stopping all live campaigns.')
+  }
+  /** The two ticks of a schedule that has not started. The server does the work. */
+  async function tick(s: Schedule, values: { auto_live?: boolean; hold?: boolean }) {
+    const who = `"${name(s.campaign_id)}"`
+    if (values.hold && !confirm(`REAL MONEY. Keep ${who} paused until ${day(s.start_date)}?\n\n`
+      + 'It is paused on Amazon now, and paused again if anyone switches it on. On the start date it goes live by itself and is switched on at the on time.')) return
+    if (values.auto_live && !values.hold && !confirm(`REAL MONEY. Go live by itself for ${who} on ${day(s.start_date)}?\n\n`
+      + 'Just after midnight its real bids on Amazon start changing, with nobody watching. With "off and on automatically" ticked it is also switched off and ON, even if you paused it.\n'
+      + 'There are no alerts if something fails.')) return
+    setNote(undefined); setSending(true)
+    const { error } = await supabase.from('schedules').update({ ...values, auto_live_note: null }).eq('id', s.id)
+    if (error) setNote({ kind: 'error', text: error.message })
+    // Pauses, or switches on again, right away instead of at the next 5 minutes.
+    else if (values.hold !== undefined) {
+      try { await callFunction('scheduler', { action: 'run' }) }
+      catch (e) { setNote({ kind: 'warn', text: `Saved. It is applied within 5 minutes: ${(e as Error).message}` }) }
+      onChanged()
+    }
+    setSending(false); onReload()
   }
   const name = (id: string) => campaigns.find((c) => c.id === id)?.name ?? 'Campaign'
   const order = ['Running', 'Ending', 'Stopping', 'Upcoming', 'Stopped', 'Ended']
@@ -161,6 +180,21 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
                     {money && <dd className="text-xs text-slate-500">Today: {money.today === null ? 'not in yet' : `${inr(money.today.spend)} · ${money.today.clicks.toLocaleString('en-IN')} clicks`}</dd>}
                   </div>
                 </dl>
+                {!isLive && (label === 'Upcoming' || s.auto_live || s.hold) && (
+                  <div className="mt-3 space-y-2 border-t border-[#e7e7e7] pt-3 text-sm">
+                    <label className="flex items-center gap-2 font-medium">
+                      <input type="checkbox" className="size-4" checked={!!s.auto_live} disabled={sending}
+                        onChange={(e) => tick(s, e.target.checked ? { auto_live: true } : { auto_live: false, ...(s.hold ? { hold: false } : {}) })} />
+                      Go live by itself on {day(s.start_date)}
+                    </label>
+                    {s.auto_off && <label className="flex items-center gap-2 font-medium">
+                      <input type="checkbox" className="size-4" checked={!!s.hold} disabled={sending}
+                        onChange={(e) => tick(s, e.target.checked ? { hold: true, auto_live: true } : { hold: false })} />
+                      Keep paused until the start date
+                    </label>}
+                    {s.auto_live_note && <p className="text-[#c40000]">Not done yet: {s.auto_live_note}. It is tried again every 5 minutes.</p>}
+                  </div>
+                )}
                 {open === s.id && isLive && <div className="mt-3"><LivePanel campaignId={s.campaign_id} campaignName={title} running onChanged={() => { live.reload(); onChanged() }} /></div>}
               </li>
             )

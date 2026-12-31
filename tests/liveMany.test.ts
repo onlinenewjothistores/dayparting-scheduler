@@ -5,9 +5,11 @@ import { expect, it, vi } from 'vitest'
 const bids: Record<string, number> = { K1: 4, K2: 5 }
 let lists = 0
 vi.mock('../supabase/functions/_shared/credentials.ts', () => ({ loadCredentials: async () => ({ credentials: { profileId: 'P' }, missing: [] }) }))
+const states: Record<string, string> = {}
 vi.mock('../supabase/functions/_shared/amazonLive.ts', () => ({
   connect: async () => ({
-    campaigns: async () => { lists++; return ['1', '2'].map((n) => ({ id: 'A' + n, name: 'n' + n, state: 'ENABLED' })) },
+    change: async (c: { id: string; state: string }) => { states[c.id] = c.state },
+    campaigns: async () => { lists++; return ['1', '2'].map((n) => ({ id: 'A' + n, name: 'n' + n, state: states['A' + n] ?? 'ENABLED' })) },
     details: async (id: string) => ({ ads: [], adGroups: [], targets: [{ id: 'K' + id[1], label: 'x', state: 'ENABLED', negative: false, bid: bids['K' + id[1]] }] }),
     setBids: async (_: string, __: string, list: { id: string; bid: number }[]) => { for (const b of list) bids[b.id] = b.bid; return new Map() },
   }),
@@ -32,7 +34,9 @@ function fakeDb(tables: Record<string, Row[]>) {
       return { data: one ? data[0] ?? null : data, error: null }
     }
     const q: Record<string, unknown> = {
-      select: () => q, order: () => q, or: () => q, lte: () => q, gte: () => q,
+      select: () => q, order: () => q, or: () => q,
+      lte: (k: string, v: string) => { filters.push((r) => r[k] === undefined || String(r[k]) <= v); return q },
+      gte: (k: string, v: string) => { filters.push((r) => r[k] === undefined || String(r[k]) >= v); return q },
       eq: (k: string, v: unknown) => { filters.push((r) => r[k] === v); return q },
       update: (p: object) => { patch = p; return q }, delete: () => { del = true; return q },
       insert: (r: Row) => { insert = r; return q }, maybeSingle: () => { one = true; return q },
@@ -61,6 +65,66 @@ it('turns several campaigns live, works on each, and stops one without touching 
   expect([bids.K1, bids.K2, tables.live_trial.map((r) => r.campaign_id)]).toEqual([4, 5.5, ['c2']])
   vi.useRealTimers()
 })
+
+it('goes live by itself only when ticked and the start date has come, and only once', async () => {
+  const { startDue } = await import('../supabase/functions/_shared/liveStore.ts')
+  const schedule = (n: string, over: Row = {}) => ({ id: 's' + n, user_id: 'u', campaign_id: 'c' + n, state: 'active', auto_live: true, start_date: '2027-01-01', end_date: '2027-01-30', ...over })
+  const tables: Record<string, Row[]> = {
+    campaigns: ['1', '2', '3'].map((n) => ({ id: 'c' + n, user_id: 'u', name: 'n' + n, profile_id: 'P' })),
+    schedules: [schedule('1'), schedule('2', { auto_live: false }), schedule('3')], live_trial: [], activity_log: [],
+  }
+  const db = fakeDb(tables)
+  await startDue(db, new Date('2026-12-31T23:55:00+05:30'))
+  expect(tables.live_trial).toEqual([])
+  await startDue(db, new Date('2027-01-01T00:05:00+05:30'))
+  expect(tables.live_trial.map((r) => r.campaign_id)).toEqual(['c1'])
+  expect(tables.schedules.map((s) => [s.auto_live, s.auto_live_note])).toEqual([[false, null], [false, undefined], [true, 'not found on Amazon']])
+  tables.live_trial = []
+  await startDue(db, new Date('2027-01-01T00:10:00+05:30'))
+  expect(tables.live_trial).toEqual([])
+})
+
+it('keeps a campaign paused until the start date, then hands it to live, or switches it on if unticked', async () => {
+  const { holdStep, startDue } = await import('../supabase/functions/_shared/liveStore.ts')
+  const schedule = (n: string) => ({ id: 's' + n, user_id: 'u', campaign_id: 'c' + n, state: 'active', auto_live: true, hold: true, hold_paused: false, start_date: '2027-01-01', end_date: '2027-01-30' })
+  const tables: Record<string, Row[]> = {
+    campaigns: ['1', '2'].map((n) => ({ id: 'c' + n, user_id: 'u', name: 'n' + n, profile_id: 'P' })),
+    schedules: [schedule('1'), schedule('2')], live_trial: [], activity_log: [],
+  }
+  const db = fakeDb(tables)
+  const eve = new Date('2026-12-31T19:00:00+05:30'), morning = new Date('2027-01-01T00:05:00+05:30')
+  await holdStep(db, 'u', eve)
+  expect([states.A1, states.A2, tables.schedules.map((s) => s.hold_paused)]).toEqual(['PAUSED', 'PAUSED', [true, true]])
+  // Switched on by hand on Amazon: paused again.
+  states.A1 = 'ENABLED'
+  await holdStep(db, 'u', eve)
+  expect(states.A1).toBe('PAUSED')
+  // Unticked: back on.
+  tables.schedules[1].hold = false
+  await holdStep(db, 'u', eve)
+  expect([states.A2, tables.schedules[1].hold_paused]).toEqual(['ENABLED', false])
+  // Start date: stays paused, goes live, and the live code is told that the app paused it.
+  await holdStep(db, 'u', morning)
+  expect(states.A1).toBe('PAUSED')
+  tables.schedules[1].auto_live = false
+  await startDue(db, morning)
+  expect(tables.live_trial.map((r) => [r.campaign_id, r.paused_by_app])).toEqual([['c1', true]])
+  expect([tables.schedules[0].hold, tables.schedules[0].hold_paused]).toEqual([false, false])
+})
+
+it('SQL 013: existing schedules stay unticked', async () => {
+  const db = new PGlite()
+  await db.exec(`create table public.schedules (id int); insert into public.schedules values (1);`)
+  await db.exec(readFileSync('supabase/migrations/013_hold_until_start.sql', 'utf8'))
+  expect((await db.query('select * from public.schedules')).rows).toEqual([{ id: 1, hold: false, hold_paused: false }])
+}, 60000)
+
+it('SQL 012: existing schedules stay unticked', async () => {
+  const db = new PGlite()
+  await db.exec(`create table public.schedules (id int); insert into public.schedules values (1);`)
+  await db.exec(readFileSync('supabase/migrations/012_auto_live.sql', 'utf8'))
+  expect((await db.query('select * from public.schedules')).rows).toEqual([{ id: 1, auto_live: false, auto_live_note: null }])
+}, 60000)
 
 it('SQL 008: one row per campaign, existing rows kept', async () => {
   const db = new PGlite()

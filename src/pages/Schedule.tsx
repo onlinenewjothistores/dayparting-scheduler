@@ -142,6 +142,14 @@ export default function Schedule() {
           throw new Error('Amazon is not fully put back yet, so nothing was deleted. Try Delete again in 5 minutes.')
       }
       if (running) await callFunction('scheduler', { action: 'stop', scheduleId: s.id })
+      if (s.hold || s.hold_paused) {
+        // A campaign kept paused for this schedule is switched on again before the schedule is gone.
+        const off = await supabase.from('schedules').update({ hold: false, auto_live: false }).eq('id', s.id)
+        if (off.error) throw new Error(off.error.message)
+        await callFunction('scheduler', { action: 'run' })
+        const left = await supabase.from('schedules').select('hold_paused').eq('id', s.id).maybeSingle()
+        if (left.data?.hold_paused) throw new Error('The campaign is not switched on again yet, so nothing was deleted. Try Delete again in 5 minutes.')
+      }
       const { data, error } = await supabase.from('schedules').delete().eq('id', s.id).select('id')
       if (error) throw new Error(error.message)
       if (!data.length) throw new Error('The schedule is still stopping, so it is not deleted yet. Try Delete again in 5 minutes.')
@@ -189,7 +197,7 @@ export default function Schedule() {
       {lists.loading ? <Skeleton label="Loading your schedules…" /> : !campaign ? (
         <div className="card text-sm text-slate-600">No campaigns yet. Add one here, or upload an Excel or CSV report on the Reports page.</div>
       ) : !editing ? (
-        <ScheduleList schedules={all} campaigns={lists.data!.campaigns} statusOf={statusOf} busy={busy} onDelete={remove} onChanged={amazon.reload}
+        <ScheduleList schedules={all} campaigns={lists.data!.campaigns} statusOf={statusOf} busy={busy} onDelete={remove} onChanged={amazon.reload} onReload={lists.reload}
           onOpen={(x) => { setMessage(undefined); setParams({ campaign: x.campaign_id, schedule: x.id }); window.scrollTo(0, 0) }} />
       ) : (
         <form onSubmit={save} className="space-y-4">

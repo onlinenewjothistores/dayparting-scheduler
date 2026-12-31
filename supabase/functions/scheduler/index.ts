@@ -1,6 +1,6 @@
 import { withSupabase } from 'npm:@supabase/server@1'
 import { runSync } from '../_shared/autoSync.ts'
-import { runLive, startTrials } from '../_shared/liveStore.ts'
+import { holdStep, runLive, startDue, startTrials } from '../_shared/liveStore.ts'
 import { runSchedules } from '../_shared/runner.ts'
 import { supabaseStore } from '../_shared/store.ts'
 
@@ -37,8 +37,18 @@ export default {
           if (body.campaignId) off = off.eq('campaign_id', String(body.campaignId))
           const { error } = await off
           if (error) throw error
+          // Turning live off also cancels "go live by itself", so nothing starts again unexpectedly.
+          let pending = db.from('schedules').update({ auto_live: false, auto_live_note: null }).eq('user_id', userId).eq('auto_live', true)
+          if (body.campaignId) pending = pending.eq('campaign_id', String(body.campaignId))
+          const { error: pendingError } = await pending
+          if (pendingError) throw pendingError
+          let held = db.from('schedules').update({ hold: false }).eq('user_id', userId).eq('hold', true)
+          if (body.campaignId) held = held.eq('campaign_id', String(body.campaignId))
+          const { error: heldError } = await held
+          if (heldError) throw heldError
         }
         const result = await runSchedules(store, { userId })
+        await holdStep(db, userId).catch((e) => console.error('keep paused failed:', (e as Error).message ?? e))
         // A stop request must reach Amazon even before the schedule is marked stopped.
         const liveFailed = await runLive(db, userId)
         return Response.json({ ...result, failures: result.failures + liveFailed, problems })
@@ -49,6 +59,9 @@ export default {
       if (!bucket) return Response.json({ skipped: 'This 5-minute window already ran' })
       try {
         const result = await runSchedules(store)
+        // A problem here must never stop the campaigns that are already live.
+        await startDue(db).catch((e) => console.error('auto go-live failed:', (e as Error).message ?? e))
+        await holdStep(db).catch((e) => console.error('keep paused failed:', (e as Error).message ?? e))
         result.failures += await runLive(db)
         await db.from('scheduler_runs').update({ ...result, finished_at: new Date().toISOString() }).eq('bucket', bucket)
         // After the bids, so a slow report never delays them. Its problems are kept in report_sync.

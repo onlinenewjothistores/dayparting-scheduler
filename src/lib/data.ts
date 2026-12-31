@@ -9,6 +9,7 @@ export interface Campaign {
 }
 export interface Schedule extends ScheduleRules {
   id: string; campaign_id: string; state: 'active' | 'stopping' | 'stopped' | 'ended'
+  auto_live?: boolean; auto_live_note?: string | null; hold?: boolean; hold_paused?: boolean
 }
 export type StoredRow = ReportRow & { is_sample: boolean }
 
