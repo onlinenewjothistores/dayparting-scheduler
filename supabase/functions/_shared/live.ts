@@ -3,8 +3,10 @@
 import type { Change, LiveCampaign, LiveDetails } from './amazonLive.ts'
 import { evaluate, istNow, MIN_BID, round2, validate, type ScheduleRules, type Slot } from './engine.ts'
 
-/** More bids than this is too many for a trial. */
-export const MAX_ITEMS = 40
+/** A campaign with more bids than this is only turned off and on; its bids are not changed. */
+export const MAX_ITEMS = 500
+/** Bids sent to Amazon in one request. */
+export const BATCH = 100
 
 export interface Item { kind: 'adGroup' | 'target'; label: string; original: number; set: number | null; pending: number | null }
 export interface Trial {
@@ -16,12 +18,14 @@ export type Rules = ScheduleRules & { state: 'active' | 'stopping' | 'stopped' |
 export interface Amazon {
   campaigns(): Promise<LiveCampaign[]>
   details(campaignId: string): Promise<LiveDetails>
-  change(ch: Change, limits?: { maxBid?: number; confirmedLarge?: boolean }): Promise<unknown>
+  change(ch: Change): Promise<unknown>
+  /** Changes many bids of one kind. Returns why each refused one was refused; the rest were applied. */
+  setBids(campaignId: string, kind: Item['kind'], bids: { id: string; bid: number }[]): Promise<Map<string, string>>
 }
 export interface LiveStore {
   save(t: Trial, error: string | null): Promise<void>
   remove(t: Trial): Promise<void>
-  log(t: Trial, entry: { note: string; old?: number; next?: number; error?: string }): Promise<void>
+  log(t: Trial, ...entries: { note: string; old?: number; next?: number; error?: string }[]): Promise<void>
 }
 
 /** The bid for one keyword or ad group. Going up never passes the maximum, and never lowers a bid. */
@@ -49,7 +53,9 @@ export async function runTrial(t: Trial, schedules: Rules[], amazon: Amazon, sto
     ...details.adGroups.map((g) => ({ kind: 'adGroup' as const, id: g.id, label: `Ad group ${g.name}`, state: g.state, bid: g.bid })),
     ...details.targets.filter((x) => !x.negative).map((x) => ({ kind: 'target' as const, id: x.id, label: x.label, state: x.state, bid: x.bid })),
   ].filter((x) => x.state !== 'ARCHIVED' && x.bid !== null)
-  if (rules && found.length > MAX_ITEMS) throw new Error(`This campaign has ${found.length} bids. The trial allows ${MAX_ITEMS}.`)
+  const tooMany = found.length > MAX_ITEMS
+  if (rules && tooMany)
+    errors.push(`Bids are not changed: this campaign has ${found.length} and the most is ${MAX_ITEMS}. Turning it off and on still works.`)
 
   const attempt = async (what: string, run: () => Promise<void>) => {
     try { await run() }
@@ -60,28 +66,45 @@ export async function runTrial(t: Trial, schedules: Rules[], amazon: Amazon, sto
     }
   }
 
+  const changes: { id: string; kind: Item['kind']; label: string; current: number; next: number }[] = []
   for (const x of found) {
     const current = x.bid as number
     let item = t.items[x.id]
     if (!item) {
-      if (!target) continue // never touched, and nothing to apply
+      if (!target || tooMany) continue // never touched, and nothing to apply
       item = { kind: x.kind, label: x.label, original: current, set: null, pending: null }
     }
+    // Sent earlier without an answer, and Amazon did apply it.
+    if (current === item.pending) item = { ...item, set: current, pending: null }
     // A bid that is neither the original nor one of ours was edited by hand: respect it.
-    if (current !== item.original && current !== item.set && current !== item.pending)
+    if (current !== item.original && current !== item.set)
       item = { ...item, original: current, set: null, pending: null }
-    const wanted = target ? liveBid(item.original, rules!.max_bid, slot) : item.original
+    const next = target && !tooMany ? liveBid(item.original, rules!.max_bid, slot) : item.original
     t.items[x.id] = item
-    if (wanted === current) continue
-    await attempt(x.label, async () => {
-      t.items[x.id] = { ...item, pending: wanted }
-      await store.save(t, null) // written down BEFORE Amazon is called
-      await amazon.change({ kind: x.kind, id: x.id, campaignId: campaign.id, bid: wanted },
-        { maxBid: Math.max(rules?.max_bid ?? 0, item.original), confirmedLarge: true })
-      t.items[x.id] = { ...item, set: wanted, pending: null }
-      await store.save(t, null)
-      await store.log(t, { note: `LIVE: ${x.label}`, old: current, next: wanted })
-    })
+    if (next === current) continue
+    if (next > current && campaign.budget !== null && next > campaign.budget) {
+      errors.push(`${x.label}: a bid cannot be more than the daily budget`)
+      continue
+    }
+    t.items[x.id] = { ...item, pending: next }
+    changes.push({ id: x.id, kind: x.kind, label: x.label, current, next })
+  }
+
+  for (const kind of ['adGroup', 'target'] as const) {
+    const list = changes.filter((c) => c.kind === kind)
+    for (let i = 0; i < list.length; i += BATCH) {
+      const group = list.slice(i, i + BATCH)
+      await attempt(`${group.length} bids`, async () => {
+        await store.save(t, null) // written down BEFORE Amazon is called
+        const refused = await amazon.setBids(campaign.id, kind, group.map((c) => ({ id: c.id, bid: c.next })))
+        const done = group.filter((c) => !refused.has(c.id))
+        for (const c of done) t.items[c.id] = { ...t.items[c.id], set: c.next, pending: null }
+        await store.save(t, null)
+        if (done.length) await store.log(t, ...done.map((c) => ({ note: `LIVE: ${c.label}`, old: c.current, next: c.next })))
+        const first = group.find((c) => refused.has(c.id))
+        if (first) throw new Error(`Amazon refused ${refused.size}. ${first.label}: ${refused.get(first.id)}`)
+      })
+    }
   }
 
   const turn = (state: 'ENABLED' | 'PAUSED') => amazon.change({ kind: 'campaign', id: campaign.id, campaignId: campaign.id, state })

@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react'
-import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
+import { Notice, PageHeader, RefreshButton, useLoad } from '../components/ui.tsx'
 import { hourlyClashes, parseReport, parseSheets, TEMPLATE_CSV } from '../lib/csv.ts'
 import { defaultRules, importRows, loadCampaigns, loadReport, loadSchedules } from '../lib/data.ts'
 import { currentSchedule } from '../lib/scheduleRows.ts'
@@ -87,6 +87,7 @@ export default function Reports() {
   return (
     <>
       <PageHeader title="Reports" subtitle="Upload your Excel or CSV report and find your best hours">
+        <RefreshButton busy={state.refreshing} onClick={state.reload} />
         <a className="btn" download="dayparting-template.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE_CSV)}`}>CSV template</a>
         <label className={`btn btn-primary ${busy ? 'opacity-50' : ''}`}>{busy ? 'Importing…' : 'Upload Excel or CSV'}
           <input type="file" accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" disabled={busy} onChange={upload} />

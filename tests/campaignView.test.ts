@@ -3,7 +3,7 @@ import type { LiveCampaign } from '../supabase/functions/_shared/amazonLive.ts'
 import { byName, campaignDate, filterCampaigns, planBids, rangeDates, toCsv } from '../src/lib/campaignView.ts'
 
 const c = (name: string, extra: Partial<LiveCampaign> = {}) =>
-  ({ name, state: 'ENABLED', delivery: '', reasons: [], topOfSearch: 0, ...extra }) as LiveCampaign
+  ({ id: 'id-' + name.length, name, state: 'ENABLED', delivery: '', reasons: [], topOfSearch: 0, ...extra }) as LiveCampaign
 const row = (campaign_name: string, spend: number, orders: number) =>
   ({ date: '2026-12-01', hour: null, campaign_name, impressions: 1, clicks: 2, spend, orders, sales: 0 })
 
@@ -46,4 +46,9 @@ describe('campaign table', () => {
     expect(rangeDates('Last month', '2027-01-15')).toEqual(['2026-12-01', '2026-12-31'])
   })
   it('exports safe CSV', () => expect(toCsv([['=1+1', 'a,b', -3]])).toBe(`'=1+1,"a,b",-3`))
+})
+
+it('finds a campaign by its Amazon ID', () => {
+  const list = [{ id: 'A019074915F70M3KTIR4R', name: 'One' }, { id: 'B2', name: 'Two' }] as Parameters<typeof filterCampaigns>[0]
+  expect(filterCampaigns(list, new Map(), { search: ' a019074915 ', state: '', quick: '' }).map((c) => c.name)).toEqual(['One'])
 })

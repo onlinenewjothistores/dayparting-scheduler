@@ -23,8 +23,8 @@ export default function Schedule() {
   })
   // The real status on Amazon (read only). The page works without it.
   const amazon = useLoad(async () => {
-    const r = await callFunction<{ campaigns: { name: string; state: string }[] }>('campaigns', { action: 'list' })
-    return new Map(r.campaigns.map((c) => [c.name, c.state === 'ENABLED' ? 'Active' : 'Paused']))
+    const r = await callFunction<{ campaigns: { id: string; name: string; state: string }[] }>('campaigns', { action: 'list' })
+    return new Map(r.campaigns.map((c) => [c.name, { id: c.id, status: c.state === 'ENABLED' ? 'Active' : 'Paused' }]))
   })
   const trial = useLoad(loadLive)
   useEffect(() => {
@@ -32,9 +32,9 @@ export default function Schedule() {
     return () => window.removeEventListener('live-changed', trial.reload)
   }, [])
   const [show, setShow] = useState<'All' | 'Active' | 'Paused'>('All')
-  const statusOf = (name: string) => amazon.data ? amazon.data.get(name) ?? 'Not on Amazon' : ''
+  const statusOf = (name: string) => amazon.data ? amazon.data.get(name)?.status ?? 'Not on Amazon' : ''
   const [find, setFind] = useState('')
-  const shown = (name: string) => (show === 'All' || statusOf(name) === show) && name.toLowerCase().includes(find.trim().toLowerCase())
+  const shown = (name: string) => (show === 'All' || statusOf(name) === show) && [name, amazon.data?.get(name)?.id ?? ''].some((v) => v.toLowerCase().includes(find.trim().toLowerCase()))
   // The menu opens the list. The form opens for one campaign or for a new schedule.
   const editing = params.has('campaign') || params.has('schedule')
   const campaignId = params.get('campaign') ?? lists.data?.campaigns[0]?.id ?? ''
@@ -152,6 +152,9 @@ export default function Schedule() {
     <>
       <PageHeader title={!editing ? 'Bid schedules' : saved ? 'Edit schedule' : 'New schedule'} subtitle="Set when bids go up or down, and when a campaign turns off">
         {editing && <button type="button" className="btn" onClick={() => { setMessage(undefined); setAdding(false); setParams({}) }}>← All schedules</button>}
+        {!editing && <RefreshButton busy={lists.refreshing || amazon.refreshing} onClick={() => {
+          setMessage(undefined); lists.reload(); amazon.reload(); window.dispatchEvent(new Event('live-changed'))
+        }} />}
         <button type="button" className="btn" onClick={() => { setAdding((v) => !v) }}>{adding ? 'Cancel' : 'Add campaign'}</button>
         {!editing && <button type="button" className="btn btn-primary" disabled={!lists.data?.campaigns.length}
           onClick={() => { setMessage(undefined); setParams({ schedule: 'new' }) }}>New schedule</button>}
@@ -181,7 +184,7 @@ export default function Schedule() {
                 </button>
               ))}
               <RefreshButton label="Refresh status" busy={amazon.refreshing} onClick={amazon.reload} />
-              <input type="search" className="input min-w-48 flex-1" placeholder="Search campaigns" aria-label="Search campaigns"
+              <input type="search" className="input min-w-48 flex-1" placeholder="Search by name or campaign ID" aria-label="Search campaigns"
                 value={find} onChange={(e) => setFind(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} />
               {amazon.error && <span className="text-xs text-[#c40000]">Status not available: {amazon.error}</span>}

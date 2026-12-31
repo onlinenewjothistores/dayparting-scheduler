@@ -9,7 +9,7 @@ vi.mock('../supabase/functions/_shared/amazonLive.ts', () => ({
   connect: async () => ({
     campaigns: async () => { lists++; return ['1', '2'].map((n) => ({ id: 'A' + n, name: 'n' + n, state: 'ENABLED' })) },
     details: async (id: string) => ({ ads: [], adGroups: [], targets: [{ id: 'K' + id[1], label: 'x', state: 'ENABLED', negative: false, bid: bids['K' + id[1]] }] }),
-    change: async (ch: { id: string; bid: number }) => { bids[ch.id] = ch.bid },
+    setBids: async (_: string, __: string, list: { id: string; bid: number }[]) => { for (const b of list) bids[b.id] = b.bid; return new Map() },
   }),
 }))
 

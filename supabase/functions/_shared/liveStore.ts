@@ -18,12 +18,12 @@ const store = (db: Db): LiveStore => ({
     const { error } = await db.from('live_trial').delete().eq('user_id', t.user_id).eq('campaign_id', t.campaign_id)
     if (error) throw error
   },
-  async log(t, entry) {
-    const { error } = await db.from('activity_log').insert({
+  async log(t, ...entries) {
+    const { error } = await db.from('activity_log').insert(entries.map((entry) => ({
       user_id: t.user_id, campaign_id: t.campaign_id, campaign_name: t.campaign_name,
       old_bid: entry.old ?? null, new_bid: entry.next ?? null, note: entry.note,
       status: entry.error ? 'failed' : 'success', error: entry.error ?? null,
-    })
+    })))
     if (error) throw error
   },
 })

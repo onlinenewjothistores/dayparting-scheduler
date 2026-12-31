@@ -1,6 +1,7 @@
 // Reading and editing existing Sponsored Products entities (Amazon Ads API v1
 // query/* and update/*). Nothing here creates, archives or deletes.
 import { accessToken, API, headers, type Credentials } from './amazon.ts'
+import { MIN_BID } from './engine.ts'
 import { bidProblem, DEFAULT_MAX_BID } from './limits.ts'
 
 type Fetch = typeof fetch
@@ -78,6 +79,19 @@ export async function connect(c: Credentials, http: Fetch = fetch) {
           return { id: a.adId, adGroupId: a.adGroupId, state: a.state, product: p?.productId ?? p?.resolvedProductId ?? '' }
         }),
       }
+    },
+
+    /** Many bids of one kind in one request. The caller has checked each amount. Never retried. */
+    async setBids(campaignId: string, kind: 'adGroup' | 'target', bids: { id: string; bid: number }[]): Promise<Map<string, string>> {
+      if (bids.some((b) => !(b.bid >= MIN_BID && b.bid <= 1_000_000))) throw new Error(`A bid must be at least ₹${MIN_BID}`)
+      const items = bids.map((b) => ({ [`${kind}Id`]: b.id, bid: kind === 'adGroup' ? { defaultBid: b.bid } : { bid: b.bid } }))
+      const data = await post(`update/${PLURAL[kind]}`, { [PLURAL[kind]]: items })
+      // Only what Amazon lists as done counts as done.
+      // deno-lint-ignore no-explicit-any
+      const done = new Set((data.success ?? []).map((s: any) => s.index))
+      // deno-lint-ignore no-explicit-any
+      const why = new Map<number, string>((data.error ?? []).map((e: any) => [e.index, (e.errors ?? []).map((x: any) => x.message ?? x.code).join(' | ')]))
+      return new Map(bids.flatMap((b, i) => done.has(i) ? [] : [[b.id, why.get(i) || 'no reason given']]))
     },
 
     /** Changes one field. Reads the current value first so the log is truthful. Never retried. */

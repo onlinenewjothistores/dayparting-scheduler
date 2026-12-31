@@ -5,7 +5,7 @@ import Icon, { type IconName } from '../components/Icon.tsx'
 import CreateAd from '../components/CreateAd.tsx'
 import SyncAll from '../components/SyncAll.tsx'
 import Trend from '../components/Trend.tsx'
-import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
+import { Notice, PageHeader, RefreshButton, useLoad } from '../components/ui.tsx'
 import { loadCampaigns, loadReport, loadSchedules } from '../lib/data.ts'
 import { acos, addDays, count, dateTime, inr, pct, today, day } from '../lib/format.ts'
 import { supabase } from '../lib/supabase.ts'
@@ -61,6 +61,7 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader title="Dashboard" subtitle="Sponsored Products performance and today's bid schedule">
+        <RefreshButton busy={report.refreshing || lists.refreshing} onClick={() => { report.reload(); lists.reload() }} />
         <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Period">
           {[[7, '7 days'], [30, '30 days'], [0, 'All time']].map(([v, label]) => (
             <button key={v} aria-pressed={days === v} onClick={() => setDays(v as number)}
@@ -108,7 +109,7 @@ export default function Dashboard() {
         <section className="card mt-4"><h2 className="card-title mb-3">Sales and spend by day</h2><Trend points={points} /></section>
       )}
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-5">
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-5 [&>*]:min-w-0">
         <section className={`card ${top.length ? 'xl:col-span-3' : 'xl:col-span-5'}`}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="card-title">24-hour bid schedule (today)</h2>

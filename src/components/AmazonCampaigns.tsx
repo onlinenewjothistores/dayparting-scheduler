@@ -284,7 +284,7 @@ export default function AmazonCampaigns() {
           </div>
           <div className="my-3 flex flex-wrap items-center gap-2 border-y border-[#d5d9d9] py-3">
             <button type="button" className="btn btn-primary" onClick={() => document.getElementById('create-campaign')?.scrollIntoView({ behavior: 'smooth' })}>Create campaign</button>
-            <input className="input max-w-xs" type="search" placeholder="Search by name" aria-label="Find an Amazon campaign"
+            <input className="input max-w-xs" type="search" placeholder="Search by name or ID" aria-label="Find an Amazon campaign"
               value={search} onChange={(e) => setSearch(e.target.value)} />
             <select className="input w-auto!" aria-label="Active status" value={state} onChange={(e) => setState(e.target.value as typeof state)}>
               <option value="">Active status: All</option>

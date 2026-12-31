@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { connect } from '../supabase/functions/_shared/amazonLive.ts'
 import { DEFAULTS } from '../supabase/functions/_shared/engine.ts'
 import { liveBid, runTrial, type Amazon, type LiveStore, type Rules, type Trial } from '../supabase/functions/_shared/live.ts'
 
@@ -17,17 +18,24 @@ function world(state: 'ENABLED' | 'PAUSED' = 'ENABLED') {
   let removed = false
   const trial: Trial = { user_id: 'u', campaign_id: 'c', amazon_campaign_id: 'A', campaign_name: 'n', wanted: true, paused_by_app: false, items: {} }
   const amazon: Amazon = {
-    campaigns: async () => [{ id: 'A', state: campaign.state } as never],
+    campaigns: async () => [{ id: 'A', state: campaign.state, budget: 50 } as never],
     details: async () => ({ ads: [], adGroups: [{ id: 'G', name: 'g', state: 'ENABLED', bid: bids.G }],
       targets: ['K', 'HIGH'].map((id) => ({ id, adGroupId: 'G', label: id, match: 'EXACT', negative: false, state: 'ENABLED' as const, bid: bids[id] })) }),
     change: async (ch) => {
-      if (ch.id === refuse) throw new Error('refused')
-      calls.push(`${ch.id}:${ch.bid ?? ch.state}`)
-      if (ch.bid !== undefined) bids[ch.id] = ch.bid
-      else campaign.state = ch.state!
+      calls.push(`${ch.id}:${ch.state}`)
+      campaign.state = ch.state!
+    },
+    setBids: async (_, __, list) => {
+      const refused = new Map<string, string>()
+      for (const { id, bid } of list) {
+        if (id === refuse) { refused.set(id, 'refused'); continue }
+        calls.push(`${id}:${bid}`)
+        bids[id as keyof typeof bids] = bid
+      }
+      return refused
     },
   }
-  const store: LiveStore = { save: async () => {}, remove: async () => { removed = true }, log: async (_, e) => { logs.push(e.note) } }
+  const store: LiveStore = { save: async () => {}, remove: async () => { removed = true }, log: async (_, ...e) => { logs.push(...e.map((x) => x.note)) } }
   return { bids, campaign, calls, logs, trial, run: (when: Date, list = [rules]) => runTrial(trial, list, amazon, store, when),
     refuse: (id: string) => { refuse = id }, removed: () => removed }
 }
@@ -109,6 +117,40 @@ describe('live trial', () => {
     await w.run(at('22:05'))
     expect(w.bids.G).toBe(3)
   })
+
+  const many = (n: number) => {
+    const bids = new Map(Array.from({ length: n }, (_, i) => [`K${i}`, 4]))
+    const sizes: number[] = []
+    const campaign: { state: 'ENABLED' | 'PAUSED' } = { state: 'ENABLED' }
+    const trial: Trial = { user_id: 'u', campaign_id: 'c', amazon_campaign_id: 'A', campaign_name: 'n', wanted: true, paused_by_app: false, items: {} }
+    const amazon: Amazon = {
+      campaigns: async () => [{ id: 'A', state: campaign.state, budget: 50 } as never],
+      details: async () => ({ ads: [], adGroups: [], targets: [...bids].map(([id, bid]) => ({ id, adGroupId: 'G', label: id, match: 'EXACT', negative: false, state: 'ENABLED' as const, bid })) }),
+      change: async (ch) => { campaign.state = ch.state! },
+      setBids: async (_, __, list) => { sizes.push(list.length); list.forEach((b) => bids.set(b.id, b.bid)); return new Map() },
+    }
+    const errors: (string | null)[] = []
+    const store: LiveStore = { save: async (_, e) => { errors.push(e) }, remove: async () => {}, log: async () => {} }
+    return { bids, sizes, campaign, errors, run: (when: Date) => runTrial(trial, [rules], amazon, store, when) }
+  }
+
+  it('sends 402 bids in groups of 100 and restores them all', async () => {
+    const w = many(402)
+    await w.run(at('18:05'))
+    expect(w.sizes).toEqual([100, 100, 100, 100, 2])
+    expect(new Set(w.bids.values())).toEqual(new Set([4.8]))
+    await w.run(at('22:05'))
+    expect(new Set(w.bids.values())).toEqual(new Set([4]))
+  })
+
+  it('over the limit: no bid changes, but off and on still work', async () => {
+    const w = many(501)
+    await w.run(at('00:30'))
+    expect(w.campaign.state).toBe('PAUSED')
+    await w.run(at('18:05'))
+    expect([w.campaign.state, w.sizes]).toEqual(['ENABLED', []])
+    expect(w.errors.at(-1)).toMatch(/501/)
+  })
 })
 
 it('SQL 007: the website can read its own trial but cannot change it', async () => {
@@ -131,3 +173,19 @@ it('SQL 007: the website can read its own trial but cannot change it', async () 
   expect((await db.query('select * from public.live_trial')).rows.length).toBe(1)
   await expect(db.exec('update public.live_trial set wanted = false')).rejects.toThrow(/permission/)
 }, 60000)
+
+it('grouped update: only what Amazon lists as done counts as done', async () => {
+  const sent: { url: string; body: string }[] = []
+  const http = (async (url: string, init: { body: string }) => {
+    const update = String(url).includes('/adsApi/')
+    if (update) sent.push({ url: String(url), body: init.body })
+    return new Response(JSON.stringify(update
+      ? { success: [{ index: 0 }], error: [{ index: 1, errors: [{ message: 'too low' }] }] }
+      : { access_token: 't' }), { status: update ? 207 : 200 })
+  }) as typeof fetch
+  const amazon = await connect({ region: 'EU', profileId: 'P', clientId: 'c', clientSecret: 's', refreshToken: 'r' } as never, http)
+  const refused = await amazon.setBids('A', 'target', [{ id: 'K1', bid: 5 }, { id: 'K2', bid: 6 }, { id: 'K3', bid: 7 }])
+  expect([...refused]).toEqual([['K2', 'too low'], ['K3', 'no reason given']])
+  expect(sent[0].url).toContain('update/targets')
+  expect(JSON.parse(sent[0].body).targets[0]).toEqual({ targetId: 'K1', bid: { bid: 5 } })
+})

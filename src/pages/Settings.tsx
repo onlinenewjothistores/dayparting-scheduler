@@ -1,7 +1,7 @@
 import LoginCard from '../components/LoginCard.tsx'
 import ProfilesCard from '../components/ProfilesCard.tsx'
 import { useEffect, useState, type FormEvent } from 'react'
-import { Notice, PageHeader, PasswordInput, useLoad } from '../components/ui.tsx'
+import { Notice, PageHeader, RefreshButton, PasswordInput, useLoad } from '../components/ui.tsx'
 import { callFunction, supabase } from '../lib/supabase.ts'
 
 export default function Settings() {
@@ -58,7 +58,9 @@ export default function Settings() {
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Amazon Ads connection" />
+      <PageHeader title="Settings" subtitle="Amazon Ads connection">
+        <RefreshButton busy={settings.refreshing} onClick={settings.reload} />
+      </PageHeader>
       {settings.error && <Notice kind="error">{settings.error}</Notice>}
       {message && <Notice kind={message.kind}>{message.text}</Notice>}
       <div className="grid items-start gap-4 xl:grid-cols-2">

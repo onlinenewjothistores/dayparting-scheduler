@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase.ts'
 import ProfileSwitcher from './ProfileSwitcher.tsx'
 import Icon, { type IconName } from './Icon.tsx'
 import { loadLive } from './LivePanel.tsx'
+import LiveWarnings from './LiveWarnings.tsx'
 import { callFunction } from '../lib/supabase.ts'
 import { Powered } from './ui.tsx'
 
@@ -103,6 +104,7 @@ export default function Layout({ email }: { email: string }) {
 
       <div className="lg:pl-14">
         <main className="mx-auto max-w-7xl p-3 sm:p-5">
+          <LiveWarnings />
           <Outlet key={pathname} />
           <footer className="mt-8 border-t border-[#d5d9d9] pt-4 text-center text-[#565959]"><Powered /></footer>
         </main>

@@ -5,7 +5,7 @@ import AddCampaign from '../components/AddCampaign.tsx'
 import CreateAd from '../components/CreateAd.tsx'
 import Icon from '../components/Icon.tsx'
 import SyncAll from '../components/SyncAll.tsx'
-import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
+import { Notice, PageHeader, RefreshButton, useLoad } from '../components/ui.tsx'
 import { loadCampaigns, loadReport, loadSchedules } from '../lib/data.ts'
 import { acos, addDays, inr, pct, today } from '../lib/format.ts'
 import { add, zero, type Totals } from '../lib/summary.ts'
@@ -29,6 +29,7 @@ export default function Ads() {
   return (
     <>
       <PageHeader title="Campaign manager" subtitle="Campaigns, bid schedules and the last 30 days of performance">
+        <RefreshButton busy={state.refreshing} onClick={state.reload} />
         <button className="btn btn-primary" onClick={() => setAdding((a) => !a)}>
           {adding ? 'Cancel' : <><Icon name="plus" className="size-4" /> Add existing campaign</>}
         </button>
