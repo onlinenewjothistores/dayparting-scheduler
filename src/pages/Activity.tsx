@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Notice, PageHeader, RefreshButton, Skeleton, useLoad } from '../components/ui.tsx'
 import { dateTime, inr } from '../lib/format.ts'
-import { detail, groupHistory, type Entry, type Group } from '../lib/history.ts'
+import { completeGroups, detail, type Entry, type Group } from '../lib/history.ts'
 import { supabase } from '../lib/supabase.ts'
 
-const PAGE = 200
+/** Rows read per request. One change can be 500 rows, so the page shows changes, not rows. */
+const CHUNK = 1000
 const FILTERS = [['', 'All'], ['success', 'Done'], ['failed', 'Failed']] as const
 
 function Change({ e }: { e: Entry }) {
@@ -51,20 +52,31 @@ function Item({ g }: { g: Group }) {
 }
 
 export default function Activity() {
-  const [page, setPage] = useState(0)
+  const [chunks, setChunks] = useState(1)
   const [status, setStatus] = useState('')
   const [find, setFind] = useState('')
   const log = useLoad(async () => {
-    // Only real Amazon changes are shown. Older practice records stay in the database.
-    let q = supabase.from('activity_log').select('*', { count: 'exact' }).neq('status', 'simulated')
-    if (status) q = q.eq('status', status)
-    const { data, error, count } = await q.order('id', { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1)
-    if (error) throw new Error(error.message)
-    return { rows: data as Entry[], count: count ?? 0 }
-  }, [page, status])
-  const pages = Math.max(1, Math.ceil((log.data?.count ?? 0) / PAGE))
+    const rows: Entry[] = []
+    let total = 0
+    for (let i = 0; i < chunks; i++) {
+      // Only real Amazon changes are shown. Older practice records stay in the database.
+      let q = supabase.from('activity_log').select('*', { count: 'exact' }).neq('status', 'simulated')
+      if (status) q = q.eq('status', status)
+      // Carry on below the last row read, so a new entry cannot shift the list.
+      if (rows.length) q = q.lt('id', rows[rows.length - 1].id)
+      const { data, error, count } = await q.order('id', { ascending: false }).limit(CHUNK)
+      if (error) throw new Error(error.message)
+      if (!i) total = count ?? 0
+      rows.push(...(data as Entry[]))
+      if (!data.length || rows.length >= total) break
+    }
+    return { rows, more: rows.length < total }
+  }, [chunks, status])
   const word = find.trim().toLowerCase()
-  const groups = groupHistory((log.data?.rows ?? []).filter((e) => !word || `${e.campaign_name} ${e.note}`.toLowerCase().includes(word)))
+  const more = log.data?.more ?? false
+  const groups = completeGroups(log.data?.rows ?? [], more)
+    .map((g) => word ? { ...g, rows: g.rows.filter((e) => `${e.campaign_name} ${e.note}`.toLowerCase().includes(word)) } : g)
+    .filter((g) => g.rows.length)
 
   return (
     <>
@@ -74,7 +86,7 @@ export default function Activity() {
       {log.error && <Notice kind="error">{log.error}</Notice>}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {FILTERS.map(([value, label]) => (
-          <button key={label} type="button" aria-pressed={status === value} onClick={() => { setStatus(value); setPage(0) }}
+          <button key={label} type="button" aria-pressed={status === value} onClick={() => { setStatus(value); setChunks(1) }}
             className={`btn py-1.5 ${status === value ? 'border-brand! bg-[#edfdff]! font-bold text-brand' : ''}`}>{label}</button>
         ))}
         <input type="search" className="input min-w-48 flex-1" placeholder="Search campaign or product" aria-label="Search history"
@@ -87,11 +99,10 @@ export default function Activity() {
           {groups.map((g) => <Item key={g.key} g={g} />)}
         </ul>
       )}
-      {pages > 1 && (
-        <div className="mt-3 flex items-center gap-2 text-sm">
-          <button className="btn" disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</button>
-          <span>Page {page + 1} of {pages}</span>
-          <button className="btn" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Older</button>
+      {more && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <button type="button" className="btn" disabled={log.refreshing} onClick={() => setChunks(chunks + 1)}>Show older changes</button>
+          {word && <span className="text-slate-500">Search covers the changes loaded so far.</span>}
         </div>
       )}
     </>

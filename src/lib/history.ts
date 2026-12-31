@@ -35,3 +35,9 @@ export function groupHistory(entries: Entry[]): Group[] {
   for (const g of groups) g.title = titleOf(g.rows)
   return groups
 }
+
+/** With older rows still unread, the oldest group may be cut in half, so it is held back. */
+export function completeGroups(rows: Entry[], more: boolean): Group[] {
+  const groups = groupHistory(rows)
+  return more && groups.length > 1 ? groups.slice(0, -1) : groups
+}
