@@ -141,9 +141,9 @@ export default function Reports() {
 
       <section className="card">
         <h2 className="card-title mb-2">Slot report</h2>
-        <div className="overflow-x-auto">
+        <div className="max-h-[28rem] overflow-auto">
           <table className="table">
-            <thead><tr><th>Date</th><th>Campaign</th><th>Slot</th><th>Clicks</th><th>Spend</th><th>Orders</th><th>Sales</th><th>ACOS</th></tr></thead>
+            <thead className="sticky top-0"><tr><th>Date</th><th>Campaign</th><th>Slot</th><th>Clicks</th><th>Spend</th><th>Orders</th><th>Sales</th><th>ACOS</th></tr></thead>
             <tbody>
               {slots.slice(current * PAGE, (current + 1) * PAGE).map((s) => (
                 <tr key={s.key}><td>{day(s.date)}</td><td>{s.campaign}</td><td>{s.slot}</td><td>{count(s.clicks)}</td>

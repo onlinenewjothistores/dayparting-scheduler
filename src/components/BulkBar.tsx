@@ -135,7 +135,7 @@ export default function BulkBar({ selected, maxBid, onDone, onClear }: {
     if (!targets.length) return setMessage({ kind: 'warn', text: 'None of these are in the app yet. Press Sync all first.' })
     const { rows, replaced, skipped } = scheduleRows(source, targets, schedules, true, today())
     if (!rows.length) return setMessage({ kind: 'warn', text: `Nothing saved: these have more than one schedule on those dates: ${skipped.join(', ')}` })
-    if (!confirm(`Copy this schedule to ${rows.length} campaign(s)? It runs in simulation.${replaced ? `\n\n${replaced} of them already have a schedule on these dates, which will be replaced.` : ''}`)) return
+    if (!confirm(`Copy this schedule to ${rows.length} campaign(s)? This only saves them; Amazon is not changed until you turn live on in Bid schedules.${replaced ? `\n\n${replaced} of them already have a schedule on these dates, which will be replaced.` : ''}`)) return
     setBusy(true); setMessage(undefined)
     const { error } = await supabase.from('schedules').upsert(rows, { defaultToNull: false })
     if (error) setMessage({ kind: 'error', text: error.message })
@@ -177,7 +177,7 @@ export default function BulkBar({ selected, maxBid, onDone, onClear }: {
         <button type="button" className="btn btn-primary" disabled={busy || tooMany || !value} onClick={budget}>Change budgets</button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm">Bid schedule (simulation)</span>
+        <span className="text-sm">Bid schedule</span>
         <button type="button" className="btn btn-primary" aria-expanded={byTime} disabled={saved.loading || tooMany} onClick={() => setByTime((v) => !v)}>{byTime ? 'Close' : 'Set bid by time'}</button>
         <button type="button" className="font-medium text-brand hover:underline" disabled={saved.loading} onClick={newSchedule}>More options</button>
         <span className="text-sm">or</span>

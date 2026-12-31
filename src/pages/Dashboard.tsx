@@ -72,9 +72,6 @@ export default function Dashboard() {
       </PageHeader>
       {(report.error || lists.error) && <Notice kind="error">{report.error || lists.error}</Notice>}
 
-      <SyncAll onData={() => { report.reload(); lists.reload() }} />
-      <CreateAd onCreated={lists.reload} />
-
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {tiles.map((tile) => {
           const value = tile.get(t)
@@ -148,6 +145,11 @@ export default function Dashboard() {
             </div>
           </section>
         )}
+      </div>
+
+      <div className="mt-4">
+        <SyncAll onData={() => { report.reload(); lists.reload() }} />
+        <CreateAd onCreated={lists.reload} />
       </div>
     </>
   )

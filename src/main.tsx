@@ -3,7 +3,7 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout.tsx'
-import { Notice, Powered } from './components/ui.tsx'
+import { Notice, Powered, Spinner } from './components/ui.tsx'
 import './index.css'
 import { configured, keyIsSecret, supabase } from './lib/supabase.ts'
 import Ads from './pages/Ads.tsx'
@@ -34,7 +34,9 @@ function App() {
         <Powered className="text-center text-slate-500" />
       </div>
     )
-  if (session === undefined) return <p className="p-8 text-sm text-slate-500">Loading…</p>
+  if (session === undefined) return (
+    <p className="flex min-h-screen items-center justify-center gap-3 text-sm text-slate-500"><Spinner className="size-6 text-brand" />Loading…</p>
+  )
 
   return (
     <BrowserRouter>

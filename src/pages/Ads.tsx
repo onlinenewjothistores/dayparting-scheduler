@@ -35,7 +35,6 @@ export default function Ads() {
       </PageHeader>
       <SyncAll onData={state.reload} />
       <AmazonCampaigns />
-      <div id="create-campaign" className="scroll-mt-24"><CreateAd onCreated={state.reload} /></div>
       {state.error && <Notice kind="error">{state.error}</Notice>}
       {adding && <AddCampaign onAdded={() => { setAdding(false); state.reload() }} />}
       <div className="card">
@@ -43,29 +42,28 @@ export default function Ads() {
           value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="overflow-x-auto">
           <table className="table">
-            <thead><tr><th>Campaign</th><th>Status</th><th>Default bid</th><th>Daily budget</th><th>Spend</th><th>Sales</th><th>ACOS</th><th>Bid schedule</th></tr></thead>
+            <thead><tr><th>Campaign</th><th>Daily budget</th><th>Spend</th><th>Sales</th><th>ACOS</th><th>Bid schedule</th></tr></thead>
             <tbody>
               {list.map((c) => {
                 const s = currentSchedule(state.data!.schedules, c.id, today())
                 const t = performance.get(c.name)
                 return (
                   <tr key={c.id}>
-                    <td className="font-medium">{c.name}</td>
-                    <td><span className={`badge ${c.status === 'enabled' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
-                      {c.status === 'enabled' ? '● Enabled' : '‖ Paused'}</span></td>
-                    <td>{inr(c.bid)}</td><td>{inr(c.daily_budget)}</td>
+                    <td className="min-w-52 font-medium whitespace-normal wrap-anywhere">{c.name}</td>
+                    <td>{inr(c.daily_budget)}</td>
                     <td>{inr(t?.spend)}</td><td>{inr(t?.sales)}</td><td>{pct(t ? acos(t.spend, t.sales) : null)}</td>
                     <td><Link className="font-medium text-brand hover:underline" to={`/schedule?campaign=${c.id}`}>
                       {s ? (s.state === 'active' ? 'Edit (active)' : `Edit (${s.state})`) : 'Set schedule'}</Link></td>
                   </tr>
                 )
               })}
-              {!list.length && <tr><td colSpan={8} className="py-8! text-center text-slate-500">
+              {!list.length && <tr><td colSpan={6} className="py-8! text-center text-slate-500">
                 {state.loading ? 'Loading…' : search ? 'No campaign matches.' : 'No campaigns yet. Add one, or upload a report on the Reports page.'}</td></tr>}
             </tbody>
           </table>
         </div>
       </div>
+      <div id="create-campaign" className="mt-4 scroll-mt-24"><CreateAd onCreated={state.reload} /></div>
     </>
   )
 }

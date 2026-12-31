@@ -4,9 +4,9 @@ import { slotBid, validate, type ScheduleRules, type Slot, type SlotAction } fro
 import AddCampaign from '../components/AddCampaign.tsx'
 import BidBar from '../components/BidBar.tsx'
 import CalendarRules from '../components/CalendarRules.tsx'
-import LivePanel from '../components/LivePanel.tsx'
+import LivePanel, { loadLive } from '../components/LivePanel.tsx'
 import ScheduleList from '../components/ScheduleList.tsx'
-import { Notice, PageHeader, useLoad } from '../components/ui.tsx'
+import { Notice, PageHeader, RefreshButton, Skeleton, Spinner, useLoad } from '../components/ui.tsx'
 import { defaultRules, loadCampaigns, loadSchedules, type Schedule as Saved } from '../lib/data.ts'
 import { addDays, DAY_NAMES, day, inr, today } from '../lib/format.ts'
 import { currentSchedule, overlaps, scheduleRows } from '../lib/scheduleRows.ts'
@@ -26,6 +26,11 @@ export default function Schedule() {
     const r = await callFunction<{ campaigns: { name: string; state: string }[] }>('campaigns', { action: 'list' })
     return new Map(r.campaigns.map((c) => [c.name, c.state === 'ENABLED' ? 'Active' : 'Paused']))
   })
+  const trial = useLoad(loadLive)
+  useEffect(() => {
+    window.addEventListener('live-changed', trial.reload)
+    return () => window.removeEventListener('live-changed', trial.reload)
+  }, [])
   const [show, setShow] = useState<'All' | 'Active' | 'Paused'>('All')
   const statusOf = (name: string) => amazon.data ? amazon.data.get(name) ?? 'Not on Amazon' : ''
   const [find, setFind] = useState('')
@@ -74,10 +79,10 @@ export default function Schedule() {
 
   async function apply(body: object, done: string) {
     try {
-      const r = await callFunction<RunResult>('scheduler', body)
-      setMessage(r.failures
+      const r = await callFunction<RunResult & { problems?: string[] }>('scheduler', body)
+      setMessage(r.problems?.length ? { kind: 'warn', text: `${done} Not live: ${r.problems.join('; ')}` } : r.failures
         ? { kind: 'error', text: `${done} ${r.failures} change(s) failed; see the Activity log.` }
-        : { kind: 'ok', text: `${done} ${r.changes} change(s) applied in simulation.` })
+        : { kind: 'ok', text: done })
     } catch (e) {
       setMessage({ kind: 'warn', text: `${done} It could not be applied right now: ${(e as Error).message}` })
     }
@@ -92,7 +97,16 @@ export default function Schedule() {
       more.replaced && `${more.replaced} of the other campaigns have a schedule on these dates, which will be replaced.`,
       more.skipped.length && `Skipped, more than one schedule on these dates: ${more.skipped.join(', ')}`,
     ].filter(Boolean).join('\n')
-    if (extra.length && !confirm(`Save this schedule for ${count} campaigns? Unless a campaign is switched to live, it runs in simulation.${notes ? `\n\n${notes}` : ''}`)) return
+    if (extra.length && !confirm(`Save this schedule for ${count} campaigns?${notes ? `\n\n${notes}` : ''}`)) return
+    // Live is the normal way: offered on every save for the campaigns that are not live yet.
+    let now = new Set<string>()
+    let known = true
+    try { now = new Set((await loadLive()).map((t) => t.campaign_id)) } catch { known = false }
+    const runsToday = rules.start_date <= today() && rules.end_date >= today()
+    const waiting = [campaign.id, ...more.rows.map((r) => r.campaign_id)].filter((id) => !now.has(id))
+    const goLive = known && runsToday && waiting.length > 0 && confirm(`REAL MONEY. Turn LIVE on for ${waiting.length === 1 && waiting[0] === campaign.id ? `"${campaign.name}"` : `${waiting.length} campaign(s)`}?\n\n`
+      + 'Real bids on Amazon will change. With "off and on automatically" ticked they are also switched off and ON, even if you paused them.\n'
+      + 'There are no alerts if something fails.\n\nOK = save and go live\nCancel = save only, Amazon is not changed')
     setBusy(true); setMessage(undefined)
     const { start_date, end_date, days, base_bid, max_bid, daily_budget, auto_off, off_time, on_time, slots, calendar = {} } = rules
     const first = {
@@ -103,7 +117,10 @@ export default function Schedule() {
       .upsert([first, ...more.rows], { defaultToNull: false }).select('id, campaign_id')
     if (error) setMessage({ kind: 'error', text: error.message })
     else {
-      await apply({ action: 'run' }, count > 1 ? `Schedule saved for ${count} campaigns.` : 'Schedule saved.')
+      const done = count > 1 ? `Schedule saved for ${count} campaigns.` : 'Schedule saved.'
+      const note = goLive || now.has(campaign.id) ? 'LIVE on Amazon.' : 'Not live: Amazon is not changed.'
+      await apply(goLive ? { action: 'live-on', campaignIds: waiting, acceptRisk: true } : { action: 'run' }, `${done} ${note}`)
+      window.dispatchEvent(new Event('live-changed'))
       setAlso([]); setParams({}); window.scrollTo(0, 0)
     }
     lists.reload(); setBusy(false)
@@ -146,10 +163,9 @@ export default function Schedule() {
 
       {editing && campaign && <LivePanel campaignId={campaign.id} campaignName={campaign.name}
         running={mine.some((s) => s.state === 'active' && s.start_date <= today() && s.end_date >= today())}
-        nameOf={(id) => lists.data?.campaigns.find((c) => c.id === id)?.name ?? 'another campaign'}
         onChanged={amazon.reload} />}
 
-      {lists.loading ? <p className="text-sm text-slate-500">Loading…</p> : !campaign ? (
+      {lists.loading ? <Skeleton label="Loading your schedules…" /> : !campaign ? (
         <div className="card text-sm text-slate-600">No campaigns yet. Add one here, or upload an Excel or CSV report on the Reports page.</div>
       ) : !editing ? (
         <ScheduleList schedules={all} campaigns={lists.data!.campaigns} statusOf={statusOf} busy={busy} onDelete={remove} onChanged={amazon.reload}
@@ -164,7 +180,7 @@ export default function Schedule() {
                   {k}{amazon.data && ` (${lists.data!.campaigns.filter((c) => k === 'All' || statusOf(c.name) === k).length})`}
                 </button>
               ))}
-              <button type="button" className="btn py-1.5" disabled={amazon.loading} onClick={amazon.reload}>{amazon.loading ? 'Reading Amazon…' : 'Refresh status'}</button>
+              <RefreshButton label="Refresh status" busy={amazon.refreshing} onClick={amazon.reload} />
               <input type="search" className="input min-w-48 flex-1" placeholder="Search campaigns" aria-label="Search campaigns"
                 value={find} onChange={(e) => setFind(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} />
@@ -176,7 +192,7 @@ export default function Schedule() {
                   <option key={c.id} value={c.id}>{c.name}{statusOf(c.name) && ` — ${statusOf(c.name)}`}</option>)}
               </select></label>
             <p className="mt-2 text-sm text-slate-600">
-              {statusOf(campaign.name) && <>On Amazon: <strong>{statusOf(campaign.name)}</strong> · </>}Simulated now: <strong>{campaign.status === 'enabled' ? 'On' : 'Off'}</strong>, bid <strong>{inr(campaign.bid)}</strong>, budget <strong>{inr(campaign.daily_budget)}</strong>
+              {statusOf(campaign.name) && <>On Amazon: <strong>{statusOf(campaign.name)}</strong> · </>}Budget: <strong>{inr(campaign.daily_budget)}</strong>
               {saved && <> · Schedule: <strong>{STATE_TEXT[saved.state]}</strong></>}
             </p>
             {find.trim() && (
@@ -231,7 +247,7 @@ export default function Schedule() {
                 })}
               </div>
             </fieldset>
-            {numberInput('Base bid (₹)', 'base_bid')}
+            {numberInput('Base bid (₹), preview only', 'base_bid')}
             {numberInput('Maximum bid (₹)', 'max_bid')}
             {numberInput('Daily budget (₹)', 'daily_budget')}
           </section>
@@ -288,8 +304,8 @@ export default function Schedule() {
           <section className="card"><h2 className="card-title mb-2">Preview for today</h2><BidBar rules={rules} /></section>
 
           {problems.length > 0 && <Notice kind="error"><ul className="list-disc pl-4">{problems.map((p) => <li key={p}>{p}</li>)}</ul></Notice>}
-          <div className="flex flex-wrap gap-2">
-            <button className="btn btn-primary" disabled={busy || problems.length > 0}>{busy ? 'Working…' : extra.length ? `Save schedule for ${extra.length + 1} campaigns` : saved && saved.state !== 'active' ? 'Save and restart' : 'Save schedule'}</button>
+          <div className="sticky bottom-0 z-10 flex flex-wrap gap-2 rounded-lg border border-[#d5d9d9] bg-white/95 p-3 shadow-[0_-4px_12px_rgb(15_17_17/0.08)]">
+            <button className="btn btn-primary" disabled={busy || problems.length > 0}>{busy && <Spinner />}{busy ? 'Working…' : extra.length ? `Save schedule for ${extra.length + 1} campaigns` : saved && saved.state !== 'active' ? 'Save and restart' : 'Save schedule'}</button>
             {saved && (saved.state === 'stopping' || (saved.state === 'active' && saved.start_date <= today())) &&
               <button type="button" className="btn btn-danger" disabled={busy} onClick={stop}>Stop and restore</button>}
           </div>

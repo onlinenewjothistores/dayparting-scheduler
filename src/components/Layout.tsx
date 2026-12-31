@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase.ts'
 import ProfileSwitcher from './ProfileSwitcher.tsx'
 import Icon, { type IconName } from './Icon.tsx'
 import { loadLive } from './LivePanel.tsx'
+import { callFunction } from '../lib/supabase.ts'
 import { Powered } from './ui.tsx'
 
 const LINKS: [string, string, IconName][] = [
@@ -17,9 +18,18 @@ export default function Layout({ email }: { email: string }) {
   const user = email.replace('@dayparting.local', '')
   // Wide screens show a narrow icon bar. It opens on mouse over, keyboard focus or a first tap.
   const [rail, setRail] = useState(false)
-  const [live, setLive] = useState(false)
+  const [live, setLive] = useState(0)
+  const [stopping, setStopping] = useState(false)
+  async function liveOff() {
+    if (!confirm('Turn LIVE off for ALL campaigns?\n\nThe original bids are put back on Amazon. Campaigns that a schedule turned off are switched ON again and can spend.')) return
+    setStopping(true)
+    try { await callFunction('scheduler', { action: 'live-off' }) }
+    catch (e) { alert(`Live could not be turned off: ${(e as Error).message}`) }
+    setStopping(false)
+    window.dispatchEvent(new Event('live-changed'))
+  }
   useEffect(() => {
-    const read = () => loadLive().then((t) => setLive(!!t), () => {})
+    const read = () => loadLive().then((t) => setLive(t.length), () => {})
     read()
     window.addEventListener('live-changed', read)
     return () => window.removeEventListener('live-changed', read)
@@ -52,12 +62,16 @@ export default function Layout({ email }: { email: string }) {
         {live ? (
           <>
             <span className="badge bg-[#c40000] text-white">LIVE</span>
-            One campaign’s schedule is changing real bids on Amazon. Others are practice only.
+            {live === 1 ? '1 campaign is' : `${live} campaigns are`} changing on Amazon.
+            <button type="button" disabled={stopping} onClick={liveOff}
+              className="ml-auto cursor-pointer rounded-md border border-white/60 bg-[#c40000] px-3 py-1 font-bold hover:bg-[#a30000] disabled:opacity-60">
+              {stopping ? 'Turning off…' : 'Turn live OFF'}
+            </button>
           </>
         ) : (
           <>
-            <span className="badge bg-accent text-navy-900">Simulation</span>
-            Bid schedules do not change live bids on Amazon.
+            <span className="badge bg-slate-200 text-slate-800">LIVE OFF</span>
+            No schedule is changing anything on Amazon.
           </>
         )}
       </div>

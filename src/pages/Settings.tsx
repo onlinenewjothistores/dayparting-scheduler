@@ -61,7 +61,8 @@ export default function Settings() {
       <PageHeader title="Settings" subtitle="Amazon Ads connection" />
       {settings.error && <Notice kind="error">{settings.error}</Notice>}
       {message && <Notice kind={message.kind}>{message.text}</Notice>}
-      <form onSubmit={save} className="card max-w-xl space-y-4">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+      <form onSubmit={save} className="card max-w-xl space-y-4 xl:max-w-none">
         <h2 className="card-title">Amazon Ads credentials</h2>
         <p className="text-sm text-slate-600">Needed for Create ad. Test connection only reads your profile list.</p>
         <label className="block"><span className="label">Client ID</span><input className="input" value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></label>
@@ -81,8 +82,11 @@ export default function Settings() {
             <button type="button" className="btn btn-danger" disabled={busy} onClick={clear}>Delete secrets</button>}
         </div>
       </form>
-      <ProfilesCard />
-      <LoginCard />
+      <div>
+        <ProfilesCard />
+        <LoginCard />
+      </div>
+      </div>
     </>
   )
 }

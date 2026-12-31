@@ -39,16 +39,50 @@ export function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
   )
 }
 
+export const Spinner = ({ className = 'size-4' }: { className?: string }) => (
+  <span aria-hidden className={`inline-block shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent ${className}`} />
+)
+
+/** Grey blocks that pulse while cards are being loaded. */
+export function Skeleton({ cards = 2, label = 'Loading…' }: { cards?: number; label?: string }) {
+  return (
+    <div role="status" className="space-y-3">
+      <p className="flex items-center gap-2 text-sm text-slate-500"><Spinner className="size-4 text-brand" />{label}</p>
+      {Array.from({ length: cards }, (_, i) => (
+        <div key={i} className="card animate-pulse space-y-3">
+          <div className="h-4 w-2/3 rounded bg-slate-200" />
+          <div className="h-3 w-1/2 rounded bg-slate-200" />
+          <div className="h-3 w-1/3 rounded bg-slate-100" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function RefreshButton({ busy, onClick, label = 'Refresh' }: { busy: boolean; onClick: () => void; label?: string }) {
+  return (
+    <button type="button" className="btn" disabled={busy} aria-busy={busy} onClick={onClick}>
+      {busy ? <Spinner className="size-3.5 text-brand" /> : <span aria-hidden>↻</span>}
+      {busy ? 'Refreshing…' : label}
+    </button>
+  )
+}
+
 /** Load data, with loading/error state and a reload(). */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T>()
   const [error, setError] = useState('')
   const [tick, setTick] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   useEffect(() => {
     let live = true
+    setRefreshing(true)
+    // A reload shows its spinner long enough to be seen.
+    const seen = new Promise((done) => setTimeout(done, tick ? 400 : 0))
     load().then((d) => live && (setData(d), setError(''))).catch((e) => live && setError(e.message))
+      .finally(() => seen.then(() => live && setRefreshing(false)))
     return () => { live = false }
   }, [...deps, tick])
   const reload = useCallback(() => setTick((t) => t + 1), [])
-  return { data, error, reload, loading: data === undefined && !error }
+  return { data, error, reload, refreshing, loading: data === undefined && !error }
 }

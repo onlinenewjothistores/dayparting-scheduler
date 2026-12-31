@@ -10,7 +10,7 @@ import { callFunction, supabase } from '../lib/supabase.ts'
 import { loadLive } from './LivePanel.tsx'
 import BulkBar from './BulkBar.tsx'
 import Trend from './Trend.tsx'
-import { Notice } from './ui.tsx'
+import { Notice, Spinner } from './ui.tsx'
 
 type Target = { kind: 'campaign' | 'adGroup' | 'target'; id: string }
 type Value = { state: 'ENABLED' | 'PAUSED' } | { budget: number } | { bid: number } | { bidding: Bidding }
@@ -99,14 +99,14 @@ function BiddingForm({ campaign, busy, onSave }: { campaign: LiveCampaign; busy:
 }
 
 export default function AmazonCampaigns() {
-  // The campaign whose schedule is changing real bids, so the table can say so.
-  const [live, setLive] = useState<{ name: string; off: boolean }>()
+  // Campaigns whose schedules are changing real bids: name, and whether the schedule turned it off.
+  const [live, setLive] = useState(new Map<string, boolean>())
   useEffect(() => {
     (async () => {
-      const trial = await loadLive()
-      if (!trial) return
-      const { data } = await supabase.from('campaigns').select('name').eq('id', trial.campaign_id).maybeSingle()
-      if (data) setLive({ name: data.name, off: trial.paused_by_app })
+      const trials = await loadLive()
+      if (!trials.length) return
+      const { data } = await supabase.from('campaigns').select('id, name').in('id', trials.map((t) => t.campaign_id))
+      setLive(new Map((data ?? []).map((c) => [c.name, !!trials.find((t) => t.campaign_id === c.id)?.paused_by_app])))
     })().catch(() => {})
   }, [])
   const [campaigns, setCampaigns] = useState<LiveCampaign[]>()
@@ -238,7 +238,7 @@ export default function AmazonCampaigns() {
           <p className="text-sm text-slate-600">Sponsored Products, read live from your account. Edits here change your real ads.</p>
         </div>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => { setOpen(''); setDetails(undefined); run(fetchList) }}>
-          {busy && !campaigns ? 'Loading…' : campaigns ? 'Reload' : 'Show campaigns'}
+          {busy && <Spinner className="size-3.5" />}{busy && !campaigns ? 'Loading…' : busy ? 'Working…' : campaigns ? 'Reload' : 'Show campaigns'}
         </button>
       </div>
       <p className="mt-2 text-sm">Maximum bid for edits: <Amount value={maxBid} label="maximum bid for edits" busy={busy} onSave={saveMaxBid} /></p>
@@ -340,7 +340,7 @@ export default function AmazonCampaigns() {
                       </td>
                       <td><button type="button" className="font-medium text-brand hover:underline" onClick={() => toggle(c.id)} aria-expanded={open === c.id}>
                         {open === c.id ? '▾' : '▸'} {c.name}</button>
-                        {live?.name === c.name && <span className="badge ml-2 bg-[#c40000] text-white">LIVE{live.off ? ' · off by schedule' : ''}</span>}
+                        {live.has(c.name) && <span className="badge ml-2 bg-[#c40000] text-white">LIVE{live.get(c.name) ? ' · off by schedule' : ''}</span>}
                         <span className="block pl-3 text-[11px] text-slate-500">{c.id}</span></td>
                       <td title={c.reasons.map(words).join(', ')}>{words(c.delivery || '-')}</td>
                       <td><Amount value={c.budget} label={`daily budget of ${c.name}`} busy={busy}

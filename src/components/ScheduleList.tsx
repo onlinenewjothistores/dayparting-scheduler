@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { Campaign, Schedule } from '../lib/data.ts'
 import { day, inr, today } from '../lib/format.ts'
+import { callFunction } from '../lib/supabase.ts'
 import LivePanel, { loadLive } from './LivePanel.tsx'
-import { useLoad } from './ui.tsx'
+import { Notice, Spinner, useLoad } from './ui.tsx'
 
 const STYLE: Record<string, string> = {
   Running: 'bg-green-100 text-green-800', Upcoming: 'bg-[#edfdff] text-brand', Ending: 'bg-amber-100 text-amber-800',
@@ -12,6 +13,12 @@ const STYLE: Record<string, string> = {
 function labelOf(s: Schedule) {
   if (s.state !== 'active') return s.state === 'stopping' ? 'Stopping' : s.state === 'stopped' ? 'Stopped' : 'Ended'
   return s.start_date > today() ? 'Upcoming' : s.end_date < today() ? 'Ending' : 'Running'
+}
+
+/** "18:40" as "6:40 PM". */
+const time = (t: string) => {
+  const [h, m] = t.split(':').map(Number)
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
 }
 
 /** Every saved schedule, running ones first. */
@@ -24,14 +31,48 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
     window.addEventListener('live-changed', live.reload)
     return () => window.removeEventListener('live-changed', live.reload)
   }, [])
-  const liveId = live.data?.campaign_id
+  const [open, setOpen] = useState('')
+  const [sending, setSending] = useState(false)
+  const [note, setNote] = useState<{ kind: 'ok' | 'error' | 'warn'; text: string }>()
+  const liveIds = new Set((live.data ?? []).map((t) => t.campaign_id))
+  const waiting = [...new Set(schedules.filter((s) => labelOf(s) === 'Running' && !liveIds.has(s.campaign_id)).map((s) => s.campaign_id))]
+  async function send(body: object, done: string) {
+    setSending(true); setNote(undefined)
+    try {
+      const r = await callFunction<{ problems?: string[] }>('scheduler', body)
+      setNote(r.problems?.length ? { kind: 'warn', text: `${done} Not live: ${r.problems.join('; ')}` } : { kind: 'ok', text: done })
+    } catch (e) { setNote({ kind: 'error', text: (e as Error).message }) }
+    setSending(false); onChanged()
+    window.dispatchEvent(new Event('live-changed'))
+  }
+  function goLiveAll() {
+    if (!confirm(`REAL MONEY. Turn LIVE on for ${waiting.length} campaign(s)?\n\n${waiting.slice(0, 10).map(name).join('\n')}${waiting.length > 10 ? '\n…' : ''}\n\n`
+      + 'Their real bids on Amazon will change. With "off and on automatically" ticked they are also switched off and ON, even if you paused them.\n'
+      + 'With many campaigns a change can take longer than 5 minutes. There are no alerts if something fails.')) return
+    send({ action: 'live-on', campaignIds: waiting, acceptRisk: true }, 'Live is on.')
+  }
+  function stopAll() {
+    if (!confirm('Stop live for ALL campaigns? Original bids are put back, and campaigns a schedule turned off are switched ON again.')) return
+    send({ action: 'live-off' }, 'Stopping all live campaigns.')
+  }
   const name = (id: string) => campaigns.find((c) => c.id === id)?.name ?? 'Campaign'
   const order = ['Running', 'Ending', 'Stopping', 'Upcoming', 'Stopped', 'Ended']
   const rows = [...schedules].sort((a, b) => order.indexOf(labelOf(a)) - order.indexOf(labelOf(b)) || a.start_date.localeCompare(b.start_date))
 
   return (
     <div className="space-y-4">
-      {liveId && <LivePanel campaignId="" campaignName="" running={false} nameOf={name} onChanged={onChanged} />}
+      {note && <Notice kind={note.kind}>{note.text}</Notice>}
+      {live.error && <Notice kind="warn">Live mode is not available: {live.error}</Notice>}
+      {(waiting.length > 0 || liveIds.size > 0) && (
+        <section className="card flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm"><strong className="text-lg">{liveIds.size}</strong> live on Amazon · <strong className="text-lg">{waiting.length}</strong> running but not live</p>
+          <div className="flex flex-wrap gap-2">
+            {waiting.length > 0 && <button type="button" className="btn btn-primary" disabled={sending || !!live.error} onClick={goLiveAll}>
+              {sending && <Spinner />}Go live with all running ({waiting.length})</button>}
+            {liveIds.size > 0 && <button type="button" className="btn btn-danger" disabled={sending} onClick={stopAll}>Stop all live changes</button>}
+          </div>
+        </section>
+      )}
       {!rows.length ? (
         <div className="card text-sm text-slate-600">No schedules yet. Press <strong>New schedule</strong> to create one.</div>
       ) : (
@@ -40,28 +81,38 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
             const label = labelOf(s)
             const title = name(s.campaign_id)
             const status = statusOf(title)
-            const isLive = liveId === s.campaign_id && (label === 'Running' || label === 'Stopping')
+            const isLive = liveIds.has(s.campaign_id) && (label === 'Running' || label === 'Stopping')
             return (
-              <li key={s.id} className="card flex flex-wrap items-center gap-3">
-                <div className="min-w-0 flex-1 basis-64">
-                  <p className="font-bold wrap-anywhere">{title}</p>
-                  <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
-                    <span className={`badge ${STYLE[label]}`}>{label}</span>
-                    {isLive ? <span className="badge bg-[#c40000] text-white">LIVE</span> : <span className="badge bg-slate-100 text-slate-600">Practice</span>}
-                    <span>{day(s.start_date)} – {day(s.end_date)}</span>
-                    {status && <span>· On Amazon: <strong>{status}</strong></span>}
-                  </p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    {s.auto_off ? `Off ${s.off_time}–${s.on_time}` : 'Never turns off'} · {s.slots.length} bid slot(s) · Maximum {inr(s.max_bid)}
-                  </p>
+              <li key={s.id} className={`card border-l-4! ${isLive ? 'border-l-[#c40000]!' : label === 'Running' ? 'border-l-emerald-500!' : 'border-l-slate-300!'}`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 basis-64">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <span className={`badge ${STYLE[label]}`}>{label}</span>
+                      {isLive ? <span className="badge bg-[#c40000] text-white">LIVE</span> : <span className="badge bg-slate-100 text-slate-600">Not live</span>}
+                      {status && <span className="flex items-center gap-1.5 text-xs text-slate-600">
+                        <span className={`size-2 rounded-full ${status === 'Active' ? 'bg-emerald-500' : 'bg-slate-400'}`} />{status} on Amazon
+                      </span>}
+                    </p>
+                    <p className="mt-1.5 font-bold wrap-anywhere">{title}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="btn" aria-label={`Edit schedule of ${title} ${s.start_date}`} onClick={() => onOpen(s)}>
+                      {label === 'Running' && !isLive ? 'Edit or go live' : 'Edit'}
+                    </button>
+                    {isLive && <button type="button" className="btn" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? '' : s.id)}>{open === s.id ? 'Hide live bids' : 'Show live bids'}</button>}
+                    {(label === 'Upcoming' || label === 'Stopped' || label === 'Ended') &&
+                      <button type="button" className="btn btn-danger" disabled={busy} aria-label={`Delete schedule of ${title} ${s.start_date}`} onClick={() => onDelete(s)}>Delete</button>}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" className="btn" aria-label={`Edit schedule of ${title} ${s.start_date}`} onClick={() => onOpen(s)}>
-                    {label === 'Running' && !liveId ? 'Edit or go live' : 'Edit'}
-                  </button>
-                  {(label === 'Upcoming' || label === 'Stopped' || label === 'Ended') &&
-                    <button type="button" className="btn btn-danger" disabled={busy} aria-label={`Delete schedule of ${title} ${s.start_date}`} onClick={() => onDelete(s)}>Delete</button>}
-                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-[#e7e7e7] pt-3 text-sm lg:grid-cols-4">
+                  {[
+                    ['Dates', `${day(s.start_date)} – ${day(s.end_date)}`],
+                    ['Off time', s.auto_off ? `${time(s.off_time)} – ${time(s.on_time)}` : 'Never turns off'],
+                    ['Bid slots', String(s.slots.length)],
+                    ['Maximum bid', inr(s.max_bid)],
+                  ].map(([k, v]) => <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="font-medium">{v}</dd></div>)}
+                </dl>
+                {open === s.id && isLive && <div className="mt-3"><LivePanel campaignId={s.campaign_id} campaignName={title} running onChanged={() => { live.reload(); onChanged() }} /></div>}
               </li>
             )
           })}

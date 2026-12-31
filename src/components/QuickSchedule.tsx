@@ -16,7 +16,7 @@ function words(s: Slot): string {
   return `${timeLabel(s.start)} to ${timeLabel(s.end)}: ${what}`
 }
 
-/** A short form to set bids by time of day for the ticked campaigns. Simulation only. */
+/** A short form to set bids by time of day for the ticked campaigns. Saving does not turn live on. */
 export default function QuickSchedule({ targets, schedules, maxBid, missing, onSaved }: {
   targets: Campaign[]; schedules: Schedule[]; maxBid: number; missing: number; onSaved: () => void
 }) {
@@ -47,7 +47,7 @@ export default function QuickSchedule({ targets, schedules, maxBid, missing, onS
       skipped.length && `Skipped, more than one schedule on these dates: ${skipped.join(', ')}`,
     ].filter(Boolean).join('\n')
     const summary = [...slots.map(words), ...(off ? [`Ads off from ${timeLabel(offAt)} to ${timeLabel(onAt)}`] : [])].join('\n')
-    if (!confirm(`Save for ${rows.length} campaign(s), ${day(from)} to ${day(to)}?\n\n${summary}${notes ? `\n\n${notes}` : ''}\n\nPractice mode: your real Amazon bids will not change.`)) return
+    if (!confirm(`Save for ${rows.length} campaign(s), ${day(from)} to ${day(to)}?\n\n${summary}${notes ? `\n\n${notes}` : ''}\n\nThis only saves the schedules. Amazon is not changed until you turn live on in Bid schedules.`)) return
     setBusy(true); setMessage(undefined)
     const { error } = await supabase.from('schedules').upsert(rows, { defaultToNull: false })
     if (error) setMessage({ kind: 'error', text: error.message })
@@ -62,7 +62,7 @@ export default function QuickSchedule({ targets, schedules, maxBid, missing, onS
 
   return (
     <div className="space-y-3 rounded-lg border border-[#d5d9d9] bg-white p-3" role="group" aria-label="Set bid by time">
-      <Notice kind="warn">Practice mode (simulation): your real Amazon bids will not change.</Notice>
+      <Notice kind="warn">This only saves the schedules. To change Amazon, open Bid schedules and press Go live with all running.</Notice>
 
       <p className="label">1. Which dates?</p>
       <div className="grid max-w-md grid-cols-2 gap-2">
