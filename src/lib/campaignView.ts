@@ -82,7 +82,7 @@ export function filterCampaigns(list: LiveCampaign[], stats: Map<string, Totals>
   const search = f.search.trim().toLowerCase()
   return list.filter((c) => {
     const t = stats.get(c.name)
-    return (c.name.toLowerCase().includes(search) || c.id.toLowerCase().includes(search)) && (!f.state || c.state === f.state) &&
+    return [c.name, c.id, c.globalId ?? ''].some((v) => v.toLowerCase().includes(search)) && (!f.state || c.state === f.state) &&
       (f.quick !== 'noOrders' || (!!t && t.spend > 0 && t.orders === 0)) &&
       (f.quick !== 'outOfBudget' || outOfBudget(c)) &&
       (f.quick !== 'topBoost' || c.topOfSearch > 0)

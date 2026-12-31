@@ -23,8 +23,8 @@ export default function Schedule() {
   })
   // The real status on Amazon (read only). The page works without it.
   const amazon = useLoad(async () => {
-    const r = await callFunction<{ campaigns: { id: string; name: string; state: string }[] }>('campaigns', { action: 'list' })
-    return new Map(r.campaigns.map((c) => [c.name, { id: c.id, status: c.state === 'ENABLED' ? 'Active' : 'Paused' }]))
+    const r = await callFunction<{ campaigns: { id: string; globalId?: string; name: string; state: string }[] }>('campaigns', { action: 'list' })
+    return new Map(r.campaigns.map((c) => [c.name, { ids: [c.id, c.globalId ?? ''], status: c.state === 'ENABLED' ? 'Active' : 'Paused' }]))
   })
   const trial = useLoad(loadLive)
   useEffect(() => {
@@ -34,7 +34,7 @@ export default function Schedule() {
   const [show, setShow] = useState<'All' | 'Active' | 'Paused'>('All')
   const statusOf = (name: string) => amazon.data ? amazon.data.get(name)?.status ?? 'Not on Amazon' : ''
   const [find, setFind] = useState('')
-  const shown = (name: string) => (show === 'All' || statusOf(name) === show) && [name, amazon.data?.get(name)?.id ?? ''].some((v) => v.toLowerCase().includes(find.trim().toLowerCase()))
+  const shown = (name: string) => (show === 'All' || statusOf(name) === show) && [name, ...(amazon.data?.get(name)?.ids ?? [])].some((v) => v.toLowerCase().includes(find.trim().toLowerCase()))
   // The menu opens the list. The form opens for one campaign or for a new schedule.
   const editing = params.has('campaign') || params.has('schedule')
   const campaignId = params.get('campaign') ?? lists.data?.campaigns[0]?.id ?? ''

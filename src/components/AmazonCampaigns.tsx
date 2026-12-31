@@ -341,7 +341,7 @@ export default function AmazonCampaigns() {
                       <td><button type="button" className="font-medium text-brand hover:underline" onClick={() => toggle(c.id)} aria-expanded={open === c.id}>
                         {open === c.id ? '▾' : '▸'} {c.name}</button>
                         {live.has(c.name) && <span className="badge ml-2 bg-[#c40000] text-white">LIVE{live.get(c.name) ? ' · off by schedule' : ''}</span>}
-                        <span className="block pl-3 text-[11px] text-slate-500">{c.id}</span></td>
+                        <span className="block pl-3 text-[11px] text-slate-500">{c.id}{c.globalId && ` · ${c.globalId}`}</span></td>
                       <td title={c.reasons.map(words).join(', ')}>{words(c.delivery || '-')}</td>
                       <td><Amount value={c.budget} label={`daily budget of ${c.name}`} busy={busy}
                         onSave={(budget) => change(c, { kind: 'campaign', id: c.id }, { budget }, `Daily budget: ${inr(c.budget)} → ${inr(budget)}`)} /></td>

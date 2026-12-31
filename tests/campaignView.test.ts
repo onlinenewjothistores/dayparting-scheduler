@@ -49,6 +49,6 @@ describe('campaign table', () => {
 })
 
 it('finds a campaign by its Amazon ID', () => {
-  const list = [{ id: 'A019074915F70M3KTIR4R', name: 'One' }, { id: 'B2', name: 'Two' }] as Parameters<typeof filterCampaigns>[0]
+  const list = [{ id: '1022', globalId: 'A019074915F70M3KTIR4R', name: 'One' }, { id: '2468', name: 'Two' }] as Parameters<typeof filterCampaigns>[0]
   expect(filterCampaigns(list, new Map(), { search: ' a019074915 ', state: '', quick: '' }).map((c) => c.name)).toEqual(['One'])
 })

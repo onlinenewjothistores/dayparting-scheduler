@@ -14,6 +14,8 @@ const describe = (b: Bidding) => `${b.strategy || 'none'}, top ${b.topOfSearch}%
 
 export interface LiveCampaign extends Bidding {
   id: string; name: string; state: State; delivery: string; reasons: string[]
+  /** Amazon's second ID for the same campaign, when it sends one. */
+  globalId?: string
   budget: number | null; targeting: 'AUTO' | 'MANUAL'; start: string; end: string
 }
 export interface LiveAdGroup { id: string; name: string; state: State; bid: number | null }
@@ -171,7 +173,7 @@ export async function connect(c: Credentials, http: Fetch = fetch) {
 function toCampaign(c: any): LiveCampaign {
   const budget = c.budgets?.find((b: { recurrenceTimePeriod?: string }) => b.recurrenceTimePeriod === 'DAILY')
   return {
-    id: c.campaignId, name: c.name, state: c.state,
+    id: c.campaignId, globalId: c.globalCampaignId ?? '', name: c.name, state: c.state,
     delivery: c.status?.deliveryStatus ?? '', reasons: c.status?.deliveryReasons ?? [],
     budget: budget?.budgetValue?.monetaryBudgetValue?.monetaryBudget?.value ?? null,
     strategy: c.optimizations?.bidSettings?.bidStrategy ?? '',

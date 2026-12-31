@@ -47,3 +47,17 @@ export function slotReport(rows: ReportRow[], rulesFor: (campaign: string) => Sc
   return [...out.values()].sort((a, b) =>
     b.date.localeCompare(a.date) || a.campaign.localeCompare(b.campaign) || a.order - b.order)
 }
+
+/** Spend and clicks of each campaign by name. Today stays null until a report holds today. Sample rows are left out. */
+export function spentBy(rows: { campaign_name: string; date: string; spend: number; clicks: number; is_sample?: boolean }[], today: string) {
+  const out = new Map<string, { total: number; clicks: number; today: { spend: number; clicks: number } | null }>()
+  for (const r of rows) {
+    if (r.is_sample) continue
+    const s = out.get(r.campaign_name) ?? { total: 0, clicks: 0, today: null }
+    s.total += r.spend
+    s.clicks += r.clicks
+    if (r.date === today) s.today = { spend: (s.today?.spend ?? 0) + r.spend, clicks: (s.today?.clicks ?? 0) + r.clicks }
+    out.set(r.campaign_name, s)
+  }
+  return out
+}

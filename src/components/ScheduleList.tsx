@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import type { Campaign, Schedule } from '../lib/data.ts'
-import { day, inr, today } from '../lib/format.ts'
+import { loadReport, type Campaign, type Schedule } from '../lib/data.ts'
+import { addDays, day, inr, today } from '../lib/format.ts'
+import { spentBy } from '../lib/summary.ts'
 import { callFunction } from '../lib/supabase.ts'
 import LivePanel, { loadLive } from './LivePanel.tsx'
 import { Notice, Spinner, useLoad } from './ui.tsx'
@@ -31,6 +32,10 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
     window.addEventListener('live-changed', live.reload)
     return () => window.removeEventListener('live-changed', live.reload)
   }, [])
+  // From the reports already in the app (Sync all, or an upload). Nothing is asked of Amazon here.
+  const report = useLoad(() => loadReport(addDays(today(), -29)))
+  const spent = spentBy(report.data ?? [], today())
+  const lastDay = (report.data ?? []).filter((r) => !r.is_sample).reduce((d, r) => (r.date > d ? r.date : d), '')
   const [open, setOpen] = useState('')
   const [sending, setSending] = useState(false)
   const [note, setNote] = useState<{ kind: 'ok' | 'error' | 'warn'; text: string }>()
@@ -73,6 +78,12 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
           </div>
         </section>
       )}
+      {rows.length > 0 && !report.loading && (
+        <p className="text-xs text-slate-500">
+          {report.error ? `Spend is not available: ${report.error}` : lastDay ? `Spend is from your reports, up to ${day(lastDay)}.` : 'No spend data yet.'}
+          {' '}To update it, press <strong>Sync all</strong> in Campaign manager, then press F5 here. Amazon can be a few hours late.
+        </p>
+      )}
       {!rows.length ? (
         <div className="card text-sm text-slate-600">No schedules yet. Press <strong>New schedule</strong> to create one.</div>
       ) : (
@@ -80,6 +91,7 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
           {rows.map((s) => {
             const label = labelOf(s)
             const title = name(s.campaign_id)
+            const money = spent.get(title)
             const status = statusOf(title)
             const isLive = liveIds.has(s.campaign_id) && (label === 'Running' || label === 'Stopping')
             return (
@@ -104,13 +116,18 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
                       <button type="button" className="btn btn-danger" disabled={busy} aria-label={`Delete schedule of ${title} ${s.start_date}`} onClick={() => onDelete(s)}>Delete</button>}
                   </div>
                 </div>
-                <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-[#e7e7e7] pt-3 text-sm lg:grid-cols-4">
+                <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-[#e7e7e7] pt-3 text-sm lg:grid-cols-5">
                   {[
                     ['Dates', `${day(s.start_date)} – ${day(s.end_date)}`],
                     ['Off time', s.auto_off ? `${time(s.off_time)} – ${time(s.on_time)}` : 'Never turns off'],
                     ['Bid slots', String(s.slots.length)],
                     ['Maximum bid', inr(s.max_bid)],
                   ].map(([k, v]) => <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="font-medium">{v}</dd></div>)}
+                  <div>
+                    <dt className="text-xs text-slate-500">Spent and clicks, 30 days</dt>
+                    <dd className="font-bold">{report.loading ? '…' : money ? `${inr(money.total)} · ${money.clicks.toLocaleString('en-IN')} clicks` : 'No data'}</dd>
+                    {money && <dd className="text-xs text-slate-500">Today: {money.today === null ? 'not in yet' : `${inr(money.today.spend)} · ${money.today.clicks.toLocaleString('en-IN')} clicks`}</dd>}
+                  </div>
                 </dl>
                 {open === s.id && isLive && <div className="mt-3"><LivePanel campaignId={s.campaign_id} campaignName={title} running onChanged={() => { live.reload(); onChanged() }} /></div>}
               </li>
