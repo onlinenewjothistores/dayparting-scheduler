@@ -4,10 +4,11 @@ import { expect, it, vi } from 'vitest'
 
 const bids: Record<string, number> = { K1: 4, K2: 5 }
 let lists = 0
+const signedIn: string[] = []
 vi.mock('../supabase/functions/_shared/credentials.ts', () => ({ loadCredentials: async () => ({ credentials: { profileId: 'P' }, missing: [] }) }))
 const states: Record<string, string> = {}
 vi.mock('../supabase/functions/_shared/amazonLive.ts', () => ({
-  connect: async () => ({
+  connect: async (c: { profileId: string }) => (signedIn.push(c.profileId), {
     change: async (c: { id: string; state: string }) => { states[c.id] = c.state },
     campaigns: async () => { lists++; return ['1', '2'].map((n) => ({ id: 'A' + n, name: 'n' + n, state: states['A' + n] ?? 'ENABLED' })) },
     details: async (id: string) => ({ ads: [], adGroups: [], targets: [{ id: 'K' + id[1], label: 'x', state: 'ENABLED', negative: false, bid: bids['K' + id[1]] }] }),
@@ -110,6 +111,18 @@ it('keeps a campaign paused until the start date, then hands it to live, or swit
   await startDue(db, morning)
   expect(tables.live_trial.map((r) => [r.campaign_id, r.paused_by_app])).toEqual([['c1', true]])
   expect([tables.schedules[0].hold, tables.schedules[0].hold_paused]).toEqual([false, false])
+})
+
+it('works on each campaign under its own profile, not the one selected', async () => {
+  const { runLive } = await import('../supabase/functions/_shared/liveStore.ts')
+  const tables: Record<string, Row[]> = {
+    campaigns: [{ id: 'c1', user_id: 'u', name: 'n1', profile_id: 'OTHER' }], schedules: [], activity_log: [],
+    live_trial: [{ user_id: 'u', campaign_id: 'c1', amazon_campaign_id: 'A1', wanted: false, paused_by_app: false, items: {} }],
+  }
+  signedIn.length = 0
+  // The selected profile in this test is "P".
+  expect(await runLive(fakeDb(tables), 'u')).toBe(0)
+  expect(signedIn).toEqual(['OTHER'])
 })
 
 it('SQL 013: existing schedules stay unticked', async () => {

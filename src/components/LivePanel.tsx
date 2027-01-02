@@ -8,11 +8,18 @@ export interface LiveTrial {
   items: Record<string, { label: string; original: number; set: number | null }>
 }
 
-/** Every campaign that is live now. */
+/** The live campaigns of the selected profile. The database hides other profiles' campaigns, so the join drops them. */
 export async function loadLive(): Promise<LiveTrial[]> {
-  const { data, error } = await supabase.from('live_trial').select('*')
+  const { data, error } = await supabase.from('live_trial').select('*, campaigns!inner(id)')
   if (error) throw new Error(error.message)
   return (data ?? []) as LiveTrial[]
+}
+
+/** How many campaigns are live in your other profiles. */
+export async function loadLiveElsewhere(): Promise<number> {
+  const [{ data, error }, mine] = await Promise.all([supabase.from('live_trial').select('campaign_id'), loadLive()])
+  if (error) throw new Error(error.message)
+  return Math.max(0, (data?.length ?? 0) - mine.length)
 }
 
 /** The switch that makes one campaign's schedule change real bids on Amazon. */

@@ -34,17 +34,24 @@ export default {
           problems = found
         }
         if (body.action === 'live-off') {
-          let off = db.from('live_trial').update({ wanted: false }).eq('user_id', userId)
-          if (body.campaignId) off = off.eq('campaign_id', String(body.campaignId))
-          const { error } = await off
+          // "All" means all of the profile selected on the website, never another store.
+          let ids = body.campaignId ? [String(body.campaignId)] : []
+          if (!body.campaignId) {
+            const { data: selected, error: selectedError } = await db.from('amazon_settings').select('profile_id').eq('user_id', userId).maybeSingle()
+            if (selectedError) throw selectedError
+            const { data: own, error: ownError } = await db.from('campaigns').select('id').eq('user_id', userId).eq('profile_id', selected?.profile_id ?? '')
+            if (ownError) throw ownError
+            ids = (own as { id: string }[]).map((c) => c.id)
+          }
+          const { error } = await db.from('live_trial').update({ wanted: false }).eq('user_id', userId).in('campaign_id', ids)
           if (error) throw error
           // Turning live off also cancels "go live by itself", so nothing starts again unexpectedly.
           let pending = db.from('schedules').update({ auto_live: false, auto_live_note: null }).eq('user_id', userId).eq('auto_live', true)
-          if (body.campaignId) pending = pending.eq('campaign_id', String(body.campaignId))
+          pending = pending.in('campaign_id', ids)
           const { error: pendingError } = await pending
           if (pendingError) throw pendingError
           let held = db.from('schedules').update({ hold: false }).eq('user_id', userId).eq('hold', true)
-          if (body.campaignId) held = held.eq('campaign_id', String(body.campaignId))
+          held = held.in('campaign_id', ids)
           const { error: heldError } = await held
           if (heldError) throw heldError
         }

@@ -24,17 +24,17 @@ export default function Compare({ rows, tags, mine, fetched }: { rows: TermRow[]
   const asins = lines(rows, (r) => { const a = asinIn(r.value); return a && !mine.has(a) ? a : '' }, now, before)
 
   const cells = (t: Totals, date: string) => has(date)
-    ? <><td className="border-l border-[#e7e7e7]">{count(t.clicks)}</td><td>{count(t.orders)}</td></>
-    : <><td className="border-l border-[#e7e7e7] text-slate-400">—</td><td className="text-slate-400">—</td></>
+    ? <><td className="border-l border-[#e7e7e7]">{count(t.impressions)}</td><td>{count(t.clicks)}</td><td>{count(t.orders)}</td></>
+    : <><td className="border-l border-[#e7e7e7] text-slate-400">—</td><td className="text-slate-400">—</td><td className="text-slate-400">—</td></>
 
   function table(first: string, list: Line[], match: (name: string) => (r: TermRow) => boolean, compareWith?: Totals) {
     return (
       <div className="overflow-x-auto">
         <table className="table">
           <thead>
-            <tr><th /><th colSpan={2} className="border-l">Today</th><th colSpan={2} className="border-l">Yesterday</th><th colSpan={5} className="border-l">14 days</th></tr>
-            <tr><th>{first}</th><th className="border-l">Clicks</th><th>Orders</th><th className="border-l">Clicks</th><th>Orders</th>
-              <th className="border-l">Clicks</th><th>Orders</th><th>Spend</th><th>ACOS</th><th>Result</th></tr>
+            <tr><th /><th colSpan={3} className="border-l">Today</th><th colSpan={3} className="border-l">Yesterday</th><th colSpan={6} className="border-l">14 days</th></tr>
+            <tr><th>{first}</th><th className="border-l">Impressions</th><th>Clicks</th><th>Orders</th><th className="border-l">Impressions</th><th>Clicks</th><th>Orders</th>
+              <th className="border-l">Impressions</th><th>Clicks</th><th>Orders</th><th>Spend</th><th>ACOS</th><th>Result</th></tr>
           </thead>
           <tbody>
             {list.slice(0, 50).map((l) => {
@@ -47,9 +47,9 @@ export default function Compare({ rows, tags, mine, fetched }: { rows: TermRow[]
                     {l.name === 'Your brand' && <span className="ml-2"><Tag tone="own">Yours</Tag></span>}
                   </td>
                   {cells(l.today, now)}{cells(l.yesterday, before)}
-                  <td className="border-l border-[#e7e7e7]">{count(l.all.clicks)}</td><td>{count(l.all.orders)}</td>
+                  <td className="border-l border-[#e7e7e7]">{count(l.all.impressions)}</td><td>{count(l.all.clicks)}</td><td>{count(l.all.orders)}</td>
                   <td>{inr(l.all.spend)}</td><td>{pct(acos(l.all.spend, l.all.sales))}</td>
-                  <td className={v.bad ? 'font-bold text-[#c40000]' : 'text-slate-600'}>{v.text}</td>
+                  <td className={`min-w-44 whitespace-normal ${v.bad ? 'font-bold text-[#c40000]' : 'text-slate-600'}`}>{v.text}</td>
                 </tr>
               )
             })}

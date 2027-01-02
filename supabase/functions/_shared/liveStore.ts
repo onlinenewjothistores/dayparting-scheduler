@@ -33,15 +33,28 @@ const num = (v: unknown) => Number(v)
 /** A run starts no new campaign after this long; the rest go first next time. */
 export const TIME_BUDGET_MS = 90_000
 
-type Connection = { profileId: string; amazon: Awaited<ReturnType<typeof connect>> }
+type Connection = Awaited<ReturnType<typeof connect>>
 
-/** One Amazon sign-in and one campaign list per user and run. */
-async function open(db: Db, userId: string): Promise<Connection> {
+/** One Amazon sign-in and one campaign list per user, profile and run. */
+async function open(db: Db, userId: string, profile: string): Promise<Connection> {
   const { credentials, missing } = await loadCredentials(db, userId)
   if (!credentials) throw new Error(`Amazon connection is missing: ${missing.join(', ')}`)
-  const amazon = await connect(credentials)
+  const amazon = await connect({ ...credentials, profileId: profile || credentials.profileId })
   let list: ReturnType<typeof amazon.campaigns> | undefined
-  return { profileId: credentials.profileId, amazon: { ...amazon, campaigns: () => (list ??= amazon.campaigns()) } }
+  return { ...amazon, campaigns: () => (list ??= amazon.campaigns()) }
+}
+
+/**
+ * Each campaign is worked on under its OWN profile, whichever one is selected on the website,
+ * so switching stores there never stops or changes the other store's live campaigns.
+ */
+function connector(db: Db) {
+  const made = new Map<string, Promise<Connection>>()
+  return (userId: string, profile: string) => {
+    const key = `${userId}|${profile}`
+    if (!made.has(key)) made.set(key, open(db, userId, profile))
+    return made.get(key)!
+  }
 }
 
 /** Runs the live campaigns of one user, or of every user, longest waiting first. Returns how many failed. */
@@ -51,7 +64,7 @@ export async function runLive(db: Db, userId?: string): Promise<number> {
   if (userId) q = q.eq('user_id', userId)
   const { data: rows, error } = await q.order('updated_at', { ascending: true })
   if (error) throw error
-  const connections = new Map<string, Promise<Connection>>()
+  const connection = connector(db)
   let failed = 0
   for (const { user_id, campaign_id } of rows) {
     if (Date.now() - started > TIME_BUDGET_MS) break
@@ -71,10 +84,7 @@ export async function runLive(db: Db, userId?: string): Promise<number> {
       const schedules = (list as Record<string, unknown>[]).map((s) => ({
         ...s, base_bid: num(s.base_bid), max_bid: num(s.max_bid), daily_budget: num(s.daily_budget), calendar: s.calendar ?? undefined,
       })) as unknown as Rules[]
-      if (!connections.has(user_id)) connections.set(user_id, open(db, user_id))
-      const { profileId, amazon } = await connections.get(user_id)!
-      // With another profile the campaign cannot be read, so nothing could be put back.
-      if (row.campaigns.profile_id !== profileId) throw new Error('Switch back to the profile of the live campaign')
+      const amazon = await connection(user_id, row.campaigns.profile_id)
       await runTrial(trial, schedules, amazon, store(db))
     } catch (e) {
       failed++
@@ -92,7 +102,7 @@ export async function runLive(db: Db, userId?: string): Promise<number> {
 /** Switches live on for each campaign, matched by name to exactly one campaign on Amazon. */
 export async function startTrials(db: Db, userId: string, campaignIds: string[], at = new Date()): Promise<{ started: number; problems: string[] }> {
   const today = istNow(at).date
-  const { profileId, amazon } = await open(db, userId)
+  const connection = connector(db)
   let started = 0
   const problems: string[] = []
   for (const campaignId of campaignIds) {
@@ -104,7 +114,7 @@ export async function startTrials(db: Db, userId: string, campaignIds: string[],
       .eq('campaign_id', campaignId).eq('user_id', userId).eq('state', 'active').lte('start_date', today).gte('end_date', today)
     if (runningError) throw runningError
     if (!running.length) { refuse('no schedule is running today'); continue }
-    if (campaign.profile_id !== profileId) { refuse('belongs to another profile'); continue }
+    const amazon = await connection(userId, campaign.profile_id)
     const matches = (await amazon.campaigns()).filter((c) => c.name === campaign.name)
     if (matches.length !== 1) { refuse(matches.length ? 'two campaigns on Amazon have this name' : 'not found on Amazon'); continue }
     const { error: insertError } = await db.from('live_trial').insert({ user_id: userId, campaign_id: campaign.id, amazon_campaign_id: matches[0].id })
@@ -165,7 +175,7 @@ export async function holdStep(db: Db, userId?: string, at = new Date()): Promis
     if (error) throw error
     for (const s of data as Held[]) found.set(s.id, s)
   }
-  const connections = new Map<string, Promise<Connection>>()
+  const connection = connector(db)
   for (const s of found.values()) {
     const save = async (values: object) => {
       const { error } = await db.from('schedules').update(values).eq('id', s.id)
@@ -180,9 +190,7 @@ export async function holdStep(db: Db, userId?: string, at = new Date()): Promis
       if (error) throw error
       // A live campaign is controlled by its running schedule.
       if (trials.length) { if (s.hold_paused) await save({ hold_paused: false }); continue }
-      if (!connections.has(s.user_id)) connections.set(s.user_id, open(db, s.user_id))
-      const { profileId, amazon } = await connections.get(s.user_id)!
-      if (s.campaigns.profile_id !== profileId) throw new Error('Switch back to the profile of this campaign')
+      const amazon = await connection(s.user_id, s.campaigns.profile_id)
       const matches = (await amazon.campaigns()).filter((c) => c.name === s.campaigns.name)
       if (matches.length !== 1) throw new Error(matches.length ? 'two campaigns on Amazon have this name' : 'not found on Amazon')
       const campaign = matches[0]

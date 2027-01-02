@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
+import { ProductTacos } from './Tacos.tsx'
 import type { TermKind, TermRow } from '../../supabase/functions/_shared/amazonReport.ts'
 import { acos, count, inr, pct, today } from '../lib/format.ts'
 import { periodText, type Period } from '../lib/period.ts'
@@ -83,11 +84,12 @@ export function TermTable({ kind, rows, campaign, tags, mine, onPick, one }: {
   one?: boolean
 }) {
   const { first, by } = KINDS[kind]
+  const tacos = useContext(ProductTacos)
   return (
     <>
       <div className="overflow-x-auto">
         <table className="table">
-          <thead><tr>{!one && <th>{first}</th>}<th>{by}</th>{campaign && <th>Campaign</th>}{['Clicks', 'Spend', 'Orders', 'Sales', 'ACOS'].map((h) => <th key={h} className="text-right!">{h}</th>)}</tr></thead>
+          <thead><tr>{!one && <th>{first}</th>}<th>{by}</th>{campaign && <th>Campaign</th>}{['Impressions', 'Clicks', 'Spend', 'Orders', 'Ad sales', 'ACOS'].map((h) => <th key={h} className="text-right!">{h}</th>)}{kind === 'products' && <th className="text-right!" title="All ad spend of this product as a share of all its sales">TACOS</th>}</tr></thead>
           <tbody>
             {rows.slice(0, 100).map((r) => (
               <tr key={JSON.stringify([r.campaign, r.value, r.by])}>
@@ -99,7 +101,8 @@ export function TermTable({ kind, rows, campaign, tags, mine, onPick, one }: {
                 )}
                 <td>{kind === 'products' ? r.by : matched(r.by)}</td>
                 {campaign && <td className="min-w-52 whitespace-normal wrap-anywhere">{r.campaign}</td>}
-                {[count(r.clicks), inr(r.spend), count(r.orders), inr(r.sales), pct(acos(r.spend, r.sales))].map((v, i) => <td key={i} className="text-right">{v}</td>)}
+                {[count(r.impressions), count(r.clicks), inr(r.spend), count(r.orders), inr(r.sales), pct(acos(r.spend, r.sales))].map((v, i) => <td key={i} className="text-right">{v}</td>)}
+                {kind === 'products' && <td className="text-right">{tacos.get(r.value.toUpperCase()) ?? '—'}</td>}
               </tr>
             ))}
           </tbody>
@@ -129,13 +132,14 @@ function TermDetail({ kind, value, dates, rows, keywords, searchTerms, tags, min
           <p className="mt-1 text-sm text-slate-500">{dates}</p>
           <p className="mt-3 text-sm">
             {!found.length ? 'Nothing for this one in the chosen days.'
-              : <><b>{count(total.clicks)}</b> {total.clicks === 1 ? 'click' : 'clicks'} for <b>{inr(total.spend)}</b>,{' '}
+              : <>Shown <b>{count(total.impressions)}</b> {total.impressions === 1 ? 'time' : 'times'}. <b>{count(total.clicks)}</b> {total.clicks === 1 ? 'click' : 'clicks'} for <b>{inr(total.spend)}</b>,{' '}
                 {total.orders ? <>giving <b>{count(total.orders)}</b> {total.orders === 1 ? 'order' : 'orders'} worth <b>{inr(total.sales)}</b>.</> : 'with no orders so far.'}</>}
           </p>
         </header>
-        <dl className="grid grid-cols-2 gap-px border-t border-[#d5d9d9] bg-[#e7e7e7] sm:grid-cols-3 lg:grid-cols-6">
-          {[['Clicks', count(total.clicks)], ['Spend', inr(total.spend)], ['Cost per click', inr(total.clicks ? total.spend / total.clicks : null)],
-            ['Orders', count(total.orders)], ['Sales', inr(total.sales)], ['ACOS', pct(acos(total.spend, total.sales))]].map(([label, v]) => (
+        <dl className="grid grid-cols-2 gap-px border-t border-[#d5d9d9] bg-[#e7e7e7] sm:grid-cols-4 xl:grid-cols-8">
+          {[['Impressions', count(total.impressions)], ['Clicks', count(total.clicks)],
+            ['Click rate', pct(total.impressions ? (total.clicks / total.impressions) * 100 : null)], ['Spend', inr(total.spend)], ['Cost per click', inr(total.clicks ? total.spend / total.clicks : null)],
+            ['Orders', count(total.orders)], ['Ad sales', inr(total.sales)], ['ACOS', pct(acos(total.spend, total.sales))]].map(([label, v]) => (
             <div key={label} className="bg-white px-4 py-3 sm:px-5">
               <dt className="text-xs text-slate-500">{label}</dt>
               <dd className="text-lg font-bold tabular-nums">{v}</dd>

@@ -76,7 +76,7 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
     send({ action: 'live-on', campaignIds: waiting, acceptRisk: true }, 'Live is on.')
   }
   function stopAll() {
-    if (!confirm('Stop live for ALL campaigns? Original bids are put back, and campaigns a schedule turned off are switched ON again.')) return
+    if (!confirm('Stop live for ALL campaigns of this profile? Original bids are put back, and campaigns a schedule turned off are switched ON again.')) return
     send({ action: 'live-off' }, 'Stopping all live campaigns.')
   }
   /** The two ticks of a schedule that has not started. The server does the work. */

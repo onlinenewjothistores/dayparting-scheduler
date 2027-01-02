@@ -34,6 +34,7 @@ export default function Dashboard() {
   const p = before.length ? totals(before) : null
 
   const tiles: { label: string; icon: IconName; get: (x: Totals) => number | null; show: (v: number) => string; lowerIsBetter?: boolean; neutral?: boolean }[] = [
+    { label: 'Impressions', icon: 'eye', get: (x) => x.impressions, show: count },
     { label: 'Clicks', icon: 'clicks', get: (x) => x.clicks, show: count },
     { label: 'Spend', icon: 'spend', get: (x) => x.spend, show: inr, neutral: true },
     { label: 'Orders', icon: 'orders', get: (x) => x.orders, show: count },
@@ -73,7 +74,7 @@ export default function Dashboard() {
       </PageHeader>
       {(report.error || lists.error) && <Notice kind="error">{report.error || lists.error}</Notice>}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {tiles.map((tile) => {
           const value = tile.get(t)
           const old = p && tile.get(p)

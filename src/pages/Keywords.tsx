@@ -4,6 +4,8 @@ import { fetchedOn, KINDS, TermsTab, TermTable, useTerms } from '../components/T
 import { onDate, PERIODS, periodText, type Period } from '../lib/period.ts'
 import { Notice, PageHeader, RefreshButton, useLoad } from '../components/ui.tsx'
 import Compare from '../components/Compare.tsx'
+import CampaignTotals from '../components/CampaignTotals.tsx'
+import { ProductTacos, UploadSales, useSales } from '../components/Tacos.tsx'
 import Breakdown, { cells } from '../components/Breakdown.tsx'
 import { Brands, Colours, Competitors, Setup, useTags } from '../components/Insights.tsx'
 import { loadReport } from '../lib/data.ts'
@@ -34,10 +36,11 @@ export default function Keywords() {
   const [tab, setTab] = useState<Tab>('campaigns')
   const terms = useTerms()
   const lists = useTags()
+  const sales = useSales()
   const rowsOf = (kind: TermKind) => terms.saved?.find((s) => s.kind === kind)?.rows ?? []
   const [period, setPeriod] = useState<Period>('all')
   const date = period === 'today' ? today() : addDays(today(), -1)
-  // The tabs other than Campaigns show the chosen period. A campaign has its own day-by-day table.
+  // Every tab shows the chosen period. One campaign's own page has its day-by-day table instead.
   const view = period === 'all' ? terms : { ...terms, saved: terms.saved?.map((s) => ({ ...s, full: s.rows, rows: onDate(s.rows, date) })) }
   const shown = (kind: TermKind) => view.saved?.find((s) => s.kind === kind)?.rows ?? []
   // An empty table for one day does not mean nothing was fetched.
@@ -47,7 +50,8 @@ export default function Keywords() {
   const state = useLoad(async () => (await loadReport(addDays(today(), -13))).filter((r) => !r.is_sample))
   const rows = state.data ?? []
   const words = search.trim().toLowerCase()
-  const list = group(rows, (r) => r.campaign_name)
+  const chosen = period === 'all' ? rows : rows.filter((r) => r.date === date)
+  const list = group(chosen, (r) => r.campaign_name)
     .filter(([name]) => name.toLowerCase().includes(words))
     .sort((a, b) => b[1].spend - a[1].spend)
 
@@ -57,8 +61,11 @@ export default function Keywords() {
   const byHour = group(mine.filter((r) => r.hour != null), (r) => r.hour!).sort((a, b) => a[0] - b[0])
     .map(([h, t]): [string, Totals] => [hourLabel(h), t])
 
+  // TACOS is for the uploaded dates, so a single day shows a dash.
+  const whole = period === 'all'
+
   return (
-    <>
+    <ProductTacos.Provider value={whole ? sales.products : new Map()}>
       <PageHeader title="Campaign analytics" subtitle="Campaigns, keywords, search terms, products, competitors, brands and colours">
         <RefreshButton busy={state.refreshing} onClick={state.reload} />
       </PageHeader>
@@ -74,7 +81,7 @@ export default function Keywords() {
 
       {lists.error && <Notice kind="error">{lists.error}</Notice>}
 
-      {tab !== 'campaigns' && tab !== 'setup' && tab !== 'compare' && (
+      {!(tab === 'campaigns' && picked) && tab !== 'setup' && tab !== 'compare' && (
         <div className="mb-3 flex w-fit rounded-lg border border-[#d5d9d9] bg-white p-0.5" role="group" aria-label="Days shown">
           {(Object.keys(PERIODS) as Period[]).map((p) => (
             <button key={p} type="button" className={`cursor-pointer rounded-md px-3.5 py-1 text-sm ${period === p ? 'bg-navy-900 font-bold text-white' : 'text-slate-600 hover:bg-[#f7fafa]'}`}
@@ -88,6 +95,10 @@ export default function Keywords() {
         </p>
       ))}
 
+      {((tab === 'campaigns' && !picked) || tab === 'products') && (
+        <UploadSales sales={sales} products={rowsOf('products')} fetched={fetchedOn(terms.saved?.find((s) => s.kind === 'products'))} />
+      )}
+
       {tab === 'keywords' || tab === 'searchTerms' || tab === 'products' ? <TermsTab key={tab} kind={tab} terms={view} tags={lists.tags} mine={myAsins} period={period} />
         : tab === 'competitors' ? <Competitors keywords={shown('keywords')} searchTerms={shown('searchTerms')} mine={myAsins} none={none} />
         : tab === 'brands' ? <Brands searchTerms={shown('searchTerms')} tags={lists.tags} none={none} />
@@ -99,9 +110,9 @@ export default function Keywords() {
         <>
           <button type="button" className="btn mb-3" onClick={() => setPicked('')}>← Back to search</button>
           <h2 className="mb-3 text-lg font-bold wrap-anywhere">{picked}</h2>
-          <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {[['Clicks', count(total.clicks)], ['Spend', inr(total.spend)], ['Orders', count(total.orders)],
-              ['Sales', inr(total.sales)], ['ACOS', pct(acos(total.spend, total.sales))]].map(([label, value]) => (
+          <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {[['Impressions', count(total.impressions)], ['Clicks', count(total.clicks)], ['Spend', inr(total.spend)], ['Orders', count(total.orders)],
+              ['Ad sales', inr(total.sales)], ['ACOS', pct(acos(total.spend, total.sales))]].map(([label, value]) => (
               <div key={label} className="card">
                 <dt className="text-xs text-slate-500">{label}</dt>
                 <dd className="text-xl font-bold">{value}</dd>
@@ -124,11 +135,12 @@ export default function Keywords() {
         </>
       ) : (
         <div className="card mb-4">
+          <CampaignTotals rows={chosen} all={rows} period={period} date={date} tacos={whole ? sales.store : '—'} />
           <input className="input mb-3 max-w-md" type="search" placeholder="Search by campaign name" aria-label="Search campaign"
             value={search} onChange={(e) => setSearch(e.target.value)} />
           <div className="overflow-x-auto">
             <table className="table">
-              <thead><tr><th>Campaign</th><th>Clicks</th><th>Spend</th><th>Orders</th><th>Sales</th><th>ACOS</th></tr></thead>
+              <thead><tr><th>Campaign</th><th>Impressions</th><th>Clicks</th><th>Ad spend</th><th>Orders</th><th>Ad sales</th><th>ACOS</th><th title="This campaign's ad spend as a share of all your sales">TACOS share</th></tr></thead>
               <tbody>
                 {list.map(([name, t]) => (
                   <tr key={name}>
@@ -136,16 +148,17 @@ export default function Keywords() {
                       <button type="button" className="cursor-pointer text-left font-medium text-brand hover:underline" onClick={() => setPicked(name)}>{name}</button>
                     </td>
                     {cells(t)}
+                    <td>{whole ? sales.share(name) : '—'}</td>
                   </tr>
                 ))}
-                {!list.length && <tr><td colSpan={6} className="py-8! text-center text-slate-500">
-                  {state.loading ? 'Loading…' : words ? 'No campaign matches.' : 'No report data yet.'}</td></tr>}
+                {!list.length && <tr><td colSpan={8} className="py-8! text-center text-slate-500">
+                  {state.loading ? 'Loading…' : words ? 'No campaign matches.' : period === 'all' ? 'No report data yet.' : 'Nothing for this day yet.'}</td></tr>}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-    </>
+    </ProductTacos.Provider>
   )
 }

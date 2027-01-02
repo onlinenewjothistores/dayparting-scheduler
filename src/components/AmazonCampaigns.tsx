@@ -59,6 +59,7 @@ const COLUMNS: { key: string; label: string; cell: (c: LiveCampaign, t: Totals) 
   { key: 'start', label: 'Start date', cell: (c) => campaignDate(c.start) || '—' },
   { key: 'end', label: 'End date', cell: (c) => campaignDate(c.end) || 'No end date' },
   { key: 'bidding', label: 'Bidding', cell: (c) => STRATEGY[c.strategy] ?? '-' },
+  { key: 'impressions', label: 'Impressions', cell: (_, t) => count(t.impressions) },
   { key: 'clicks', label: 'Clicks', cell: (_, t) => count(t.clicks) },
   { key: 'orders', label: 'Purchases', cell: (_, t) => count(t.orders) },
   { key: 'spend', label: 'Total cost', cell: (_, t) => inr(t.spend) },
@@ -216,7 +217,7 @@ export default function AmazonCampaigns() {
   }
   const points = [...daily.values()].sort((a, b) => a.date.localeCompare(b.date))
   const summary: [string, string][] = [
-    ['Clicks', count(sum.clicks)], ['Purchases', count(sum.orders)],
+    ['Impressions', count(sum.impressions)], ['Clicks', count(sum.clicks)], ['Purchases', count(sum.orders)],
     ['Purchase rate', pct(sum.clicks ? (sum.orders / sum.clicks) * 100 : null)], ['Sales', inr(sum.sales)],
     ['CPC', inr(sum.clicks ? sum.spend / sum.clicks : null)], ['Total cost', inr(sum.spend)],
   ]
@@ -245,7 +246,7 @@ export default function AmazonCampaigns() {
       {message && <div className="mt-3"><Notice kind={message.kind}>{message.text}</Notice></div>}
       {campaigns && (
         <>
-          <div className="my-3 grid grid-cols-2 gap-3 rounded-lg border border-[#d5d9d9] p-3 sm:grid-cols-4 lg:grid-cols-7">
+          <div className="my-3 grid grid-cols-2 gap-3 rounded-lg border border-[#d5d9d9] p-3 sm:grid-cols-4 xl:grid-cols-8">
             <div className="col-span-2 space-y-1 sm:col-span-1">
               <label className="block"><span className="label">Date range</span>
                 <select className="input" value={range} onChange={(e) => {

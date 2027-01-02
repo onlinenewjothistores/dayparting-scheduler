@@ -10,6 +10,7 @@ import { heatmap, slotReport, type Totals } from '../lib/summary.ts'
 const RAMP = ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf', '#184f95', '#0d366b']
 const METRICS = {
   spend: { label: 'Spend', get: (t: Totals) => t.spend, show: inr },
+  impressions: { label: 'Impressions', get: (t: Totals) => t.impressions, show: count },
   clicks: { label: 'Clicks', get: (t: Totals) => t.clicks, show: count },
   orders: { label: 'Orders', get: (t: Totals) => t.orders, show: count },
   sales: { label: 'Sales', get: (t: Totals) => t.sales, show: inr },
@@ -144,13 +145,13 @@ export default function Reports() {
         <h2 className="card-title mb-2">Slot report</h2>
         <div className="max-h-[28rem] overflow-auto">
           <table className="table">
-            <thead className="sticky top-0"><tr><th>Date</th><th>Campaign</th><th>Slot</th><th>Clicks</th><th>Spend</th><th>Orders</th><th>Sales</th><th>ACOS</th></tr></thead>
+            <thead className="sticky top-0"><tr><th>Date</th><th>Campaign</th><th>Slot</th><th>Impressions</th><th>Clicks</th><th>Spend</th><th>Orders</th><th>Sales</th><th>ACOS</th></tr></thead>
             <tbody>
               {slots.slice(current * PAGE, (current + 1) * PAGE).map((s) => (
-                <tr key={s.key}><td>{day(s.date)}</td><td>{s.campaign}</td><td>{s.slot}</td><td>{count(s.clicks)}</td>
+                <tr key={s.key}><td>{day(s.date)}</td><td>{s.campaign}</td><td>{s.slot}</td><td>{count(s.impressions)}</td><td>{count(s.clicks)}</td>
                   <td>{inr(s.spend)}</td><td>{count(s.orders)}</td><td>{inr(s.sales)}</td><td>{pct(acos(s.spend, s.sales))}</td></tr>
               ))}
-              {!slots.length && <tr><td colSpan={8} className="text-slate-500">No hourly data.</td></tr>}
+              {!slots.length && <tr><td colSpan={9} className="text-slate-500">No hourly data.</td></tr>}
             </tbody>
           </table>
         </div>
