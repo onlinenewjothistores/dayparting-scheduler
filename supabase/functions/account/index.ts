@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { withSupabase } from 'npm:@supabase/server@1'
-import { LOGIN_DOMAIN, loginProblem } from '../_shared/account.ts'
+import { LOGIN_DOMAIN, loginProblem, twoStepDone } from '../_shared/account.ts'
 
 // Changes the signed-in user's own username or password, after checking the current password.
 // Passwords are never logged or returned.
@@ -8,6 +8,7 @@ export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     const userId = ctx.userClaims?.id
     if (!userId) return Response.json({ error: 'Not signed in' }, { status: 401 })
+    if (!twoStepDone(ctx.jwtClaims)) return Response.json({ error: 'Enter your two-step login code first.' }, { status: 403 })
     const fail = (error: string, status = 400) => Response.json({ error }, { status })
     try {
       const body = await req.json()
@@ -15,11 +16,10 @@ export default {
       const username = text(body.username).trim().toLowerCase()
       const password = text(body.password)
       const current = text(body.currentPassword)
-      const problem = loginProblem(username, password, current)
-      if (problem) return fail(problem)
-
       const { data: me, error } = await ctx.supabaseAdmin.auth.admin.getUserById(userId)
       if (error || !me.user?.email) throw error ?? new Error('no user')
+      const problem = loginProblem(username, password, current, me.user.email.split('@')[0])
+      if (problem) return fail(problem)
       // A separate client, so checking the password does not touch the admin client's session.
       const check = createClient(Deno.env.get('SUPABASE_URL')!, req.headers.get('apikey') ?? '', {
         auth: { persistSession: false, autoRefreshToken: false },
@@ -29,7 +29,8 @@ export default {
 
       const { error: updateError } = await ctx.supabaseAdmin.auth.admin.updateUserById(userId, {
         ...(username ? { email: `${username}@${LOGIN_DOMAIN}`, email_confirm: true } : {}),
-        ...(password ? { password } : {}),
+        // The date lives in app_metadata, which users cannot edit themselves.
+        ...(password ? { password, app_metadata: { password_changed_at: new Date().toISOString() } } : {}),
       })
       if (updateError) return fail(updateError.message)
       return Response.json({ ok: true })

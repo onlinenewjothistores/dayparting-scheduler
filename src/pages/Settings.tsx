@@ -1,5 +1,6 @@
 import LoginCard from '../components/LoginCard.tsx'
 import ProfilesCard from '../components/ProfilesCard.tsx'
+import SellerKeyCard from '../components/SellerKeyCard.tsx'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Notice, PageHeader, RefreshButton, PasswordInput, useLoad } from '../components/ui.tsx'
 import { callFunction, supabase } from '../lib/supabase.ts'
@@ -86,6 +87,7 @@ export default function Settings() {
       </form>
       <div>
         <ProfilesCard />
+        <SellerKeyCard />
         <LoginCard />
       </div>
       </div>

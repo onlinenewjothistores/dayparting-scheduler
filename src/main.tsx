@@ -2,7 +2,9 @@ import type { Session } from '@supabase/supabase-js'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import FreshPassword from './components/FreshPassword.tsx'
 import Layout from './components/Layout.tsx'
+import TwoStep from './components/TwoStep.tsx'
 import { Notice, Powered, Spinner } from './components/ui.tsx'
 import './index.css'
 import { configured, keyIsSecret, supabase } from './lib/supabase.ts'
@@ -43,7 +45,7 @@ function App() {
     <BrowserRouter>
       <Routes>
         {session ? (
-          <Route element={<Layout email={session.user.email ?? ''} />}>
+          <Route element={<TwoStep key={session.user.id} token={session.access_token}><FreshPassword user={session.user}><Layout email={session.user.email ?? ''} /></FreshPassword></TwoStep>}>
             <Route index element={<Dashboard />} />
             <Route path="ads" element={<Ads />} />
             <Route path="schedule" element={<Schedule />} />

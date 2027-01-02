@@ -2,8 +2,10 @@ import { withSupabase } from 'npm:@supabase/server@1'
 import { runSync } from '../_shared/autoSync.ts'
 import { runTerms } from '../_shared/autoTerms.ts'
 import { holdStep, runLive, startDue, startTrials } from '../_shared/liveStore.ts'
+import { runSales } from '../_shared/salesSync.ts'
 import { runSchedules } from '../_shared/runner.ts'
 import { supabaseStore } from '../_shared/store.ts'
+import { twoStepDone } from '../_shared/account.ts'
 
 // Cron calls with the secret key (all users). The app calls with the user's
 // session (only that user's schedules): { "action": "run" | "stop", "scheduleId" }.
@@ -16,6 +18,7 @@ export default {
       if (ctx.authMode === 'user') {
         const userId = ctx.userClaims?.id
         if (!userId) return Response.json({ error: 'Not signed in' }, { status: 401 })
+        if (!twoStepDone(ctx.jwtClaims)) return Response.json({ error: 'Enter your two-step login code first.' }, { status: 403 })
         const body = await req.json().catch(() => ({}))
         if (body.action === 'stop') {
           // userId filter is essential: the admin client bypasses RLS.
@@ -74,6 +77,7 @@ export default {
         await db.from('scheduler_runs').update({ ...result, finished_at: new Date().toISOString() }).eq('bucket', bucket)
         // After the bids, so a slow report never delays them. Its problems are kept in report_sync.
         await runSync(db).catch((e) => console.error('report sync failed:', (e as Error).message ?? e))
+        await runSales(db).catch((e) => console.error('total sales sync failed:', (e as Error).message ?? e))
         // Last of all: the once-a-day keyword, search term and product reports.
         await runTerms(db).catch((e) => console.error('daily term reports failed:', (e as Error).message ?? e))
         return Response.json(result)

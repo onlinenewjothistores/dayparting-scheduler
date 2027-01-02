@@ -61,6 +61,40 @@ export function adByAsin(products: TermRow[], fetched: string, from: string, to:
   return out
 }
 
+/** What the server keeps for a store that has a Seller Central key. */
+export interface LiveSales { days: Record<string, number>; products: Record<string, { days: Record<string, number> }> }
+
+const between = (days: Record<string, number>, from: string, to: string) =>
+  Object.entries(days).reduce((n, [d, sales]) => (d >= from && d <= to ? n + sales : n), 0)
+
+/** Store sales of from..to, and the dates that have a figure. */
+export function storeSales(live: LiveSales, from: string, to: string) {
+  return { total: between(live.days, from, to), dates: Object.keys(live.days).filter((d) => d >= from && d <= to) }
+}
+
+/**
+ * Ad spend and total sales of each advertised ASIN for one day (date) or, without a date, for the
+ * full days of the products report. The day it was fetched is left out: its ad figures are not complete.
+ * An ASIN whose sales are not fetched yet is left out.
+ */
+export function liveProducts(live: LiveSales, products: TermRow[], fetched: string, date = ''): Map<string, { spend: number; sales: number }> {
+  const out = new Map<string, { spend: number; sales: number }>()
+  if (!fetched || date >= fetched) return out
+  const from = date || addDays(fetched, -13)
+  const to = date || addDays(fetched, -1)
+  for (const r of products) {
+    const id = r.value.toUpperCase()
+    const own = live.products[id]
+    const figures = date ? r.days?.[date] : r
+    if (!own || !figures) continue
+    const spend = figures.spend - (date ? 0 : r.days?.[fetched]?.spend ?? 0)
+    const t = out.get(id) ?? { spend: 0, sales: between(own.days, from, to) }
+    t.spend += spend
+    out.set(id, t)
+  }
+  return out
+}
+
 /** Every ASIN that sold or was advertised, highest ad spend first. */
 export function joinSales(sold: SaleRow[], ads: Map<string, { spend: number; sales: number }> | null): TacosRow[] {
   const all = new Map<string, TacosRow>(sold.map((r) => [r.asin, { ...r, ad: ads ? ads.get(r.asin) ?? { spend: 0, sales: 0 } : null }]))

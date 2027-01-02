@@ -2,12 +2,14 @@ import { withSupabase } from 'npm:@supabase/server@1'
 import { createAd, validateAd, type AdInput } from '../_shared/amazon.ts'
 import { loadCredentials } from '../_shared/credentials.ts'
 import { istNow } from '../_shared/engine.ts'
+import { twoStepDone } from '../_shared/account.ts'
 
 // Creates a real Sponsored Products campaign (paused) for the signed-in user.
 export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     const userId = ctx.userClaims?.id
     if (!userId) return Response.json({ error: 'Not signed in' }, { status: 401 })
+    if (!twoStepDone(ctx.jwtClaims)) return Response.json({ error: 'Enter your two-step login code first.' }, { status: 403 })
     const db = ctx.supabaseAdmin
     const fail = (error: string, status = 400) => Response.json({ error }, { status })
     try {

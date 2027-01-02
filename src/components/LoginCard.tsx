@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { loginProblem } from '../../supabase/functions/_shared/account.ts'
+import { loginProblem, PASSWORD_RULE } from '../../supabase/functions/_shared/account.ts'
 import { callFunction, supabase } from '../lib/supabase.ts'
 import { Notice, PasswordInput } from './ui.tsx'
 
 /** Reset your own password while signed in. "Repeat" guards against locking yourself out with a typo. */
-export default function LoginCard() {
+export default function LoginCard({ username = '' }: { username?: string }) {
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   const [current, setCurrent] = useState('')
@@ -14,7 +14,7 @@ export default function LoginCard() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!password) return setError('Enter a new password.')
-    const problem = password !== repeat ? 'The two passwords do not match.' : loginProblem('', password, current)
+    const problem = password !== repeat ? 'The two passwords do not match.' : loginProblem('', password, current, username)
     if (problem) return setError(problem)
     setBusy(true); setError('')
     try {
@@ -30,6 +30,7 @@ export default function LoginCard() {
   return (
     <form onSubmit={submit} className="card mt-4 max-w-xl space-y-4">
       <h2 className="card-title">Reset password</h2>
+      <p className="text-sm text-slate-500">{PASSWORD_RULE}</p>
       {error && <Notice kind="error">{error}</Notice>}
       <label className="block"><span className="label">New password</span>
         <PasswordInput aria-label="New password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>

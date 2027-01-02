@@ -4,12 +4,14 @@ import { readReport, readTerms, startReport, startTerms, TERMS, type TermKind } 
 import { DEFAULT_MAX_BID } from '../_shared/limits.ts'
 import { loadCredentials } from '../_shared/credentials.ts'
 import { istNow } from '../_shared/engine.ts'
+import { twoStepDone } from '../_shared/account.ts'
 
 // The signed-in user's existing Amazon campaigns: list, details, and one change at a time.
 export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     const userId = ctx.userClaims?.id
     if (!userId) return Response.json({ error: 'Not signed in' }, { status: 401 })
+    if (!twoStepDone(ctx.jwtClaims)) return Response.json({ error: 'Enter your two-step login code first.' }, { status: 403 })
     const db = ctx.supabaseAdmin
     const fail = (error: string, status = 400) => Response.json({ error }, { status })
     try {

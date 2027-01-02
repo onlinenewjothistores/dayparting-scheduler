@@ -1,6 +1,7 @@
 # Future enhancement: live TACOS
 
-Status: **not started**. Noted on 2 January 2027.
+Status: **built and server deployed on 2 January 2027** (SQL 015, `_shared/salesSync.ts`, Settings → Seller Central key).
+SQL 015 applied, `settings` and `scheduler` deployed. Still needed: website upload, then save the keys.
 
 ## Today
 
@@ -16,8 +17,8 @@ Yesterday and 14 days without uploading. Per campaign it stays a share of store 
 
 1. Professional seller account, signed in as the main account owner.
 2. Developer profile as a private developer (own business only), approved by Amazon.
-3. The role for sales figures. "Inventory and Order Tracking" is expected; Amazon's pages do not
-   agree, so check when applying.
+3. The role for sales figures. "Inventory and Order Tracking" (Amazon's roles FAQ lists
+   `getOrderMetrics` under it).
 4. An app authorized for your own store, giving a Client ID, Client Secret and Refresh Token.
    Do this for each store.
 
