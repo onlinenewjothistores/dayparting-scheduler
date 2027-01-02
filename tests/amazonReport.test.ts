@@ -33,7 +33,7 @@ it('keyword report asks for the keyword fields and adds the days together', asyn
   expect(asked).toContain('targeting.value')
   expect(asked).toContain('metric.clicks')
   const kw = { 'targeting.value': 'trolley cover', 'targetingMatchType.value': 'EXACT' }
-  expect(toTerms([row(kw), row(kw), row({ ...kw, 'targeting.value': 'bag' })], 'keywords')).toEqual([
+  expect(toTerms([row(kw), row(kw), row({ ...kw, 'targeting.value': 'bag' })], 'keywords')).toMatchObject([
     { campaign: 'A', value: 'trolley cover', by: 'EXACT', impressions: 200, clicks: 10, spend: 24.6, orders: 2, sales: 398 },
     { campaign: 'A', value: 'bag', by: 'EXACT', impressions: 100, clicks: 5, spend: 12.3, orders: 1, sales: 199 },
   ])

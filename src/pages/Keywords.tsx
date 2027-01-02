@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import type { TermKind } from '../../supabase/functions/_shared/amazonReport.ts'
-import { KINDS, TermsTab, TermTable, useTerms } from '../components/Terms.tsx'
+import { fetchedOn, KINDS, TermsTab, TermTable, useTerms } from '../components/Terms.tsx'
+import { onDate, PERIODS, periodText, type Period } from '../lib/period.ts'
 import { Notice, PageHeader, RefreshButton, useLoad } from '../components/ui.tsx'
+import Compare from '../components/Compare.tsx'
 import Breakdown, { cells } from '../components/Breakdown.tsx'
 import { Brands, Colours, Competitors, Setup, useTags } from '../components/Insights.tsx'
 import { loadReport } from '../lib/data.ts'
@@ -22,7 +24,7 @@ function group<K>(rows: Row[], key: (r: Row) => K) {
 
 const TABS = {
   campaigns: 'Campaigns', keywords: 'Keywords', searchTerms: 'Search terms', products: 'Products',
-  competitors: 'Competitors', brands: 'Brands', colours: 'Colours', setup: 'My lists',
+  competitors: 'Competitors', brands: 'Brands', compare: 'Compare', colours: 'Colours', setup: 'My lists',
 }
 type Tab = keyof typeof TABS
 
@@ -33,6 +35,13 @@ export default function Keywords() {
   const terms = useTerms()
   const lists = useTags()
   const rowsOf = (kind: TermKind) => terms.saved?.find((s) => s.kind === kind)?.rows ?? []
+  const [period, setPeriod] = useState<Period>('all')
+  const date = period === 'today' ? today() : addDays(today(), -1)
+  // The tabs other than Campaigns show the chosen period. A campaign has its own day-by-day table.
+  const view = period === 'all' ? terms : { ...terms, saved: terms.saved?.map((s) => ({ ...s, full: s.rows, rows: onDate(s.rows, date) })) }
+  const shown = (kind: TermKind) => view.saved?.find((s) => s.kind === kind)?.rows ?? []
+  // An empty table for one day does not mean nothing was fetched.
+  const none = period === 'all' ? undefined : 'Nothing to show for this day. Choose 14 days, or see the line above.'
   // Your own ASINs: the ones Amazon showed ads for, and the ones in your list.
   const myAsins = new Set([...rowsOf('products').map((r) => r.value.toUpperCase()), ...lists.tags.products.keys()])
   const state = useLoad(async () => (await loadReport(addDays(today(), -13))).filter((r) => !r.is_sample))
@@ -50,24 +59,41 @@ export default function Keywords() {
 
   return (
     <>
-      <PageHeader title="Campaign analytics" subtitle="Campaigns, keywords, search terms, products, competitors, brands and colours of the last 14 days">
+      <PageHeader title="Campaign analytics" subtitle="Campaigns, keywords, search terms, products, competitors, brands and colours">
         <RefreshButton busy={state.refreshing} onClick={state.reload} />
       </PageHeader>
       {state.error && <Notice kind="error">{state.error}</Notice>}
 
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div className="mb-3 flex flex-wrap border-b border-[#d5d9d9]">
         {(Object.keys(TABS) as Tab[]).map((t) => (
-          <button key={t} type="button" className={`btn ${tab === t ? 'btn-primary' : ''}`} aria-pressed={tab === t}
+          <button key={t} type="button" aria-pressed={tab === t}
+            className={`shrink-0 cursor-pointer border-b-[3px] px-3.5 py-2 text-sm whitespace-nowrap ${tab === t ? 'border-accent font-bold' : 'border-transparent text-slate-600 hover:text-[#0f1111]'}`}
             onClick={() => { setTab(t); setPicked('') }}>{TABS[t]}</button>
         ))}
       </div>
 
       {lists.error && <Notice kind="error">{lists.error}</Notice>}
 
-      {tab === 'keywords' || tab === 'searchTerms' || tab === 'products' ? <TermsTab key={tab} kind={tab} terms={terms} tags={lists.tags} mine={myAsins} />
-        : tab === 'competitors' ? <Competitors keywords={rowsOf('keywords')} searchTerms={rowsOf('searchTerms')} mine={myAsins} />
-        : tab === 'brands' ? <Brands searchTerms={rowsOf('searchTerms')} tags={lists.tags} />
-        : tab === 'colours' ? <Colours products={rowsOf('products')} tags={lists.tags} />
+      {tab !== 'campaigns' && tab !== 'setup' && tab !== 'compare' && (
+        <div className="mb-3 flex w-fit rounded-lg border border-[#d5d9d9] bg-white p-0.5" role="group" aria-label="Days shown">
+          {(Object.keys(PERIODS) as Period[]).map((p) => (
+            <button key={p} type="button" className={`cursor-pointer rounded-md px-3.5 py-1 text-sm ${period === p ? 'bg-navy-900 font-bold text-white' : 'text-slate-600 hover:bg-[#f7fafa]'}`}
+              aria-pressed={period === p} onClick={() => setPeriod(p)}>{PERIODS[p]}</button>
+          ))}
+        </div>
+      )}
+      {(tab === 'competitors' ? ['keywords', 'searchTerms'] as const : tab === 'brands' ? ['searchTerms'] as const : tab === 'colours' ? ['products'] as const : []).map((kind) => (
+        <p key={kind} className="mb-2 text-sm text-slate-600">
+          {KINDS[kind].title}: {periodText(period, today(), fetchedOn(terms.saved?.find((s) => s.kind === kind)), rowsOf(kind))}
+        </p>
+      ))}
+
+      {tab === 'keywords' || tab === 'searchTerms' || tab === 'products' ? <TermsTab key={tab} kind={tab} terms={view} tags={lists.tags} mine={myAsins} period={period} />
+        : tab === 'competitors' ? <Competitors keywords={shown('keywords')} searchTerms={shown('searchTerms')} mine={myAsins} none={none} />
+        : tab === 'brands' ? <Brands searchTerms={shown('searchTerms')} tags={lists.tags} none={none} />
+        : tab === 'compare' ? <Compare rows={rowsOf('searchTerms')} tags={lists.tags} mine={myAsins}
+            fetched={fetchedOn(terms.saved?.find((s) => s.kind === 'searchTerms'))} />
+        : tab === 'colours' ? <Colours products={shown('products')} tags={lists.tags} none={none} />
         : tab === 'setup' ? (lists.saved ? <Setup saved={lists.saved} onSave={lists.save} /> : null)
         : picked ? (
         <>

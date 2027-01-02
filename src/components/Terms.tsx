@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { TermKind, TermRow } from '../../supabase/functions/_shared/amazonReport.ts'
-import { acos, count, dateTime, inr, pct } from '../lib/format.ts'
+import { acos, count, inr, pct, today } from '../lib/format.ts'
+import { periodText, type Period } from '../lib/period.ts'
+import { istNow } from '../../supabase/functions/_shared/engine.ts'
 import { add, zero } from '../lib/summary.ts'
 import { callFunction, supabase } from '../lib/supabase.ts'
 import { asinIn, brandIn, type Tags } from '../lib/tags.ts'
@@ -12,7 +14,7 @@ export const KINDS: Record<TermKind, { title: string; first: string; by: string 
   searchTerms: { title: 'Search terms', first: 'What shoppers typed', by: 'Matched keyword' },
   products: { title: 'Products', first: 'Your ASIN', by: 'SKU' },
 }
-export interface Saved { kind: TermKind; report_id: string | null; synced_at: string | null; rows: TermRow[]; last_error: string | null }
+export interface Saved { kind: TermKind; report_id: string | null; synced_at: string | null; rows: TermRow[]; last_error: string | null; full?: TermRow[] }
 
 /** The saved figures, and a button that asks Amazon for new ones. Checks every 20 seconds while waiting. */
 export function useTerms() {
@@ -49,6 +51,9 @@ export function useTerms() {
   return { saved: state.data, loading: state.loading, error: error || state.error, asking, pending, get }
 }
 
+/** The India date the saved figures were asked from Amazon. */
+export const fetchedOn = (s?: Saved) => (s?.synced_at ? istNow(new Date(s.synced_at)).date : '')
+
 /** Brand, ASIN owner and colour of one row, from your own lists. */
 function tagsOf(kind: TermKind, value: string, tags: Tags, mine: Set<string>) {
   const asin = asinIn(value)
@@ -65,24 +70,36 @@ function tagsOf(kind: TermKind, value: string, tags: Tags, mine: Set<string>) {
   )
 }
 
-export function TermTable({ kind, rows, campaign, tags, mine, onPick }: {
+/** Amazon's target codes in plain words. Only what is shown changes; search and grouping use the code. */
+function matched(by: string) {
+  const target = /^(asin|asin-expanded)="([^"]+)"$/.exec(by)
+  if (target) return <>{target[1] === 'asin' ? 'Product page' : 'Similar product pages'} <span className="text-slate-500">{target[2]}</span></>
+  return by === 'TARGETING_EXPRESSION_PREDEFINED' ? 'Automatic' : by
+}
+
+export function TermTable({ kind, rows, campaign, tags, mine, onPick, one }: {
   kind: TermKind; rows: TermRow[]; campaign?: boolean; tags: Tags; mine: Set<string>; onPick?: (value: string) => void
+  /** Every row is the same term, already named above the table. */
+  one?: boolean
 }) {
   const { first, by } = KINDS[kind]
   return (
     <>
       <div className="overflow-x-auto">
         <table className="table">
-          <thead><tr><th>{first}</th><th>{by}</th>{campaign && <th>Campaign</th>}<th>Clicks</th><th>Spend</th><th>Orders</th><th>Sales</th><th>ACOS</th></tr></thead>
+          <thead><tr>{!one && <th>{first}</th>}<th>{by}</th>{campaign && <th>Campaign</th>}{['Clicks', 'Spend', 'Orders', 'Sales', 'ACOS'].map((h) => <th key={h} className="text-right!">{h}</th>)}</tr></thead>
           <tbody>
             {rows.slice(0, 100).map((r) => (
               <tr key={JSON.stringify([r.campaign, r.value, r.by])}>
-                <td className="min-w-40 whitespace-normal wrap-anywhere">
-                  {onPick ? <button type="button" className="cursor-pointer text-left font-medium text-brand hover:underline" onClick={() => onPick(r.value)}>{r.value}</button> : r.value}
-                  {tagsOf(kind, r.value, tags, mine)}
-                </td><td>{r.by}</td>
+                {!one && (
+                  <td className="min-w-40 whitespace-normal wrap-anywhere">
+                    {onPick ? <button type="button" className="cursor-pointer text-left font-medium text-brand hover:underline" onClick={() => onPick(r.value)}>{r.value}</button> : r.value}
+                    {tagsOf(kind, r.value, tags, mine)}
+                  </td>
+                )}
+                <td>{kind === 'products' ? r.by : matched(r.by)}</td>
                 {campaign && <td className="min-w-52 whitespace-normal wrap-anywhere">{r.campaign}</td>}
-                <td>{count(r.clicks)}</td><td>{inr(r.spend)}</td><td>{count(r.orders)}</td><td>{inr(r.sales)}</td><td>{pct(acos(r.spend, r.sales))}</td>
+                {[count(r.clicks), inr(r.spend), count(r.orders), inr(r.sales), pct(acos(r.spend, r.sales))].map((v, i) => <td key={i} className="text-right">{v}</td>)}
               </tr>
             ))}
           </tbody>
@@ -94,8 +111,8 @@ export function TermTable({ kind, rows, campaign, tags, mine, onPick }: {
 }
 
 /** Everything about one keyword, search term or ASIN: its totals and the campaigns it ran in. */
-function TermDetail({ kind, value, rows, keywords, searchTerms, tags, mine, onBack }: {
-  kind: TermKind; value: string; rows: TermRow[]; keywords: TermRow[]; searchTerms: TermRow[]; tags: Tags; mine: Set<string>; onBack: () => void
+function TermDetail({ kind, value, dates, rows, keywords, searchTerms, tags, mine, onBack }: {
+  kind: TermKind; value: string; dates: string; rows: TermRow[]; keywords: TermRow[]; searchTerms: TermRow[]; tags: Tags; mine: Set<string>; onBack: () => void
 }) {
   const found = rows.filter((r) => r.value === value)
   const total = found.reduce((t, r) => (add(t, r), t), zero())
@@ -105,20 +122,30 @@ function TermDetail({ kind, value, rows, keywords, searchTerms, tags, mine, onBa
   const shared = kind === 'products' ? new Set(rows.filter((r) => campaigns.has(r.campaign) && r.value !== value).map((r) => r.value)).size : 0
   return (
     <>
-      <button type="button" className="btn mb-3" onClick={onBack}>← Back to {KINDS[kind].title.toLowerCase()}</button>
-      <h2 className="mb-3 text-lg font-bold wrap-anywhere">{value}{tagsOf(kind, value, tags, mine)}</h2>
-      <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {[['Clicks', count(total.clicks)], ['Spend', inr(total.spend)], ['Cost per click', inr(total.clicks ? total.spend / total.clicks : null)],
-          ['Orders', count(total.orders)], ['Sales', inr(total.sales)], ['ACOS', pct(acos(total.spend, total.sales))]].map(([label, v]) => (
-          <div key={label} className="card">
-            <dt className="text-xs text-slate-500">{label}</dt>
-            <dd className="text-xl font-bold">{v}</dd>
-          </div>
-        ))}
-      </dl>
+      <button type="button" className="btn mb-3 font-bold text-brand" onClick={onBack}>← Back to {KINDS[kind].title.toLowerCase()}</button>
+      <section className="card mb-4 overflow-hidden p-0!">
+        <header className="px-4 py-4 sm:px-5">
+          <h2 className="text-xl font-bold wrap-anywhere">{value}{tagsOf(kind, value, tags, mine)}</h2>
+          <p className="mt-1 text-sm text-slate-500">{dates}</p>
+          <p className="mt-3 text-sm">
+            {!found.length ? 'Nothing for this one in the chosen days.'
+              : <><b>{count(total.clicks)}</b> {total.clicks === 1 ? 'click' : 'clicks'} for <b>{inr(total.spend)}</b>,{' '}
+                {total.orders ? <>giving <b>{count(total.orders)}</b> {total.orders === 1 ? 'order' : 'orders'} worth <b>{inr(total.sales)}</b>.</> : 'with no orders so far.'}</>}
+          </p>
+        </header>
+        <dl className="grid grid-cols-2 gap-px border-t border-[#d5d9d9] bg-[#e7e7e7] sm:grid-cols-3 lg:grid-cols-6">
+          {[['Clicks', count(total.clicks)], ['Spend', inr(total.spend)], ['Cost per click', inr(total.clicks ? total.spend / total.clicks : null)],
+            ['Orders', count(total.orders)], ['Sales', inr(total.sales)], ['ACOS', pct(acos(total.spend, total.sales))]].map(([label, v]) => (
+            <div key={label} className="bg-white px-4 py-3 sm:px-5">
+              <dt className="text-xs text-slate-500">{label}</dt>
+              <dd className="text-lg font-bold tabular-nums">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
       <div className="card mb-4">
-        <h3 className="card-title mb-2">Campaigns, last 14 days</h3>
-        <TermTable kind={kind} rows={found} campaign tags={tags} mine={mine} />
+        <h3 className="card-title mb-2">Campaigns</h3>
+        <TermTable kind={kind} rows={found} campaign tags={tags} mine={mine} one />
       </div>
       {kind === 'keywords' && (
         <div className="card mb-4">
@@ -150,7 +177,7 @@ function TermDetail({ kind, value, rows, keywords, searchTerms, tags, mine, onBa
 }
 
 /** One tab: get button, search box and table. */
-export function TermsTab({ kind, terms, tags, mine }: { kind: TermKind; terms: ReturnType<typeof useTerms>; tags: Tags; mine: Set<string> }) {
+export function TermsTab({ kind, terms, tags, mine, period }: { kind: TermKind; terms: ReturnType<typeof useTerms>; tags: Tags; mine: Set<string>; period: Period }) {
   const [search, setSearch] = useState('')
   const [picked, setPicked] = useState('')
   const saved = terms.saved?.find((s) => s.kind === kind)
@@ -161,7 +188,8 @@ export function TermsTab({ kind, terms, tags, mine }: { kind: TermKind; terms: R
   // Amazon prepares one report at a time.
   const other = !waiting && !!terms.pending
 
-  if (picked) return <TermDetail kind={kind} value={picked} rows={saved?.rows ?? []} tags={tags} mine={mine} onBack={() => setPicked('')}
+  if (picked) return <TermDetail kind={kind} value={picked}
+    dates={periodText(period, today(), fetchedOn(saved), saved?.full ?? saved?.rows ?? [])} rows={saved?.rows ?? []} tags={tags} mine={mine} onBack={() => setPicked('')}
     keywords={terms.saved?.find((s) => s.kind === 'keywords')?.rows ?? []}
     searchTerms={terms.saved?.find((s) => s.kind === 'searchTerms')?.rows ?? []} />
 
@@ -169,7 +197,7 @@ export function TermsTab({ kind, terms, tags, mine }: { kind: TermKind; terms: R
     <div className="card mb-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-slate-600">
-          {saved?.synced_at ? `Last 14 days, as of ${dateTime(saved.synced_at)}` : 'Not fetched from Amazon yet.'}
+          {periodText(period, today(), fetchedOn(saved), saved?.full ?? saved?.rows ?? [])}
         </p>
         <button type="button" className="btn btn-primary" disabled={busy || other || !!terms.asking || terms.loading} onClick={() => terms.get(kind)}>
           {busy && <Spinner />}{waiting ? 'Amazon is preparing…' : 'Get from Amazon'}

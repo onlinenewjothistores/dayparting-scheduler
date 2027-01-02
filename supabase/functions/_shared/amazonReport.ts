@@ -55,6 +55,8 @@ export type TermKind = keyof typeof TERMS
 export interface TermRow {
   campaign: string; value: string; by: string
   impressions: number; clicks: number; spend: number; orders: number; sales: number
+  /** The same figures for each of the last two dates in the report, to show one day alone. */
+  days?: Record<string, { impressions: number; clicks: number; spend: number; orders: number; sales: number }>
 }
 
 export const startTerms = (c: Credentials, kind: TermKind, startDate: string, endDate: string, http: Fetch = fetch) =>
@@ -71,6 +73,8 @@ export function toTerms(raw: Record<string, unknown>[], kind: TermKind): TermRow
   const [valueField, byField] = TERMS[kind]
   if (raw.length && !raw.some((r) => r[valueField]))
     throw new Error(`Amazon sent a report row in an unexpected format: ${JSON.stringify(raw[0]).slice(0, 300)}`)
+  const dateOf = (r: Record<string, unknown>) => String(r['date.value'] ?? '').slice(0, 10)
+  const recent = new Set([...new Set(raw.map(dateOf))].sort().slice(-2))
   const out = new Map<string, TermRow>()
   for (const r of raw) {
     const campaign = String(r['campaign.name'] ?? ''), value = String(r[valueField] ?? ''), by = String(r[byField] ?? '')
@@ -78,9 +82,15 @@ export function toTerms(raw: Record<string, unknown>[], kind: TermKind): TermRow
     const key = JSON.stringify([campaign, value, by])
     const row = out.get(key) ?? { campaign, value, by, impressions: 0, clicks: 0, spend: 0, orders: 0, sales: 0 }
     const n = (field: string) => Number(r[`metric.${field}`] ?? 0) || 0
-    row.impressions += n('impressions'); row.clicks += n('clicks'); row.orders += n('purchases')
-    row.spend = Math.round((row.spend + n('totalCost')) * 100) / 100
-    row.sales = Math.round((row.sales + n('sales')) * 100) / 100
+    const addTo = (t: Omit<TermRow, 'campaign' | 'value' | 'by' | 'days'>) => {
+      t.impressions += n('impressions'); t.clicks += n('clicks'); t.orders += n('purchases')
+      t.spend = Math.round((t.spend + n('totalCost')) * 100) / 100
+      t.sales = Math.round((t.sales + n('sales')) * 100) / 100
+    }
+    addTo(row)
+    const date = dateOf(r)
+    // A day with nothing on it is not kept, to keep the saved data small.
+    if (recent.has(date) && (n('impressions') || n('clicks'))) addTo((row.days ??= {})[date] ??= { impressions: 0, clicks: 0, spend: 0, orders: 0, sales: 0 })
     out.set(key, row)
   }
   return [...out.values()].sort((a, b) => b.spend - a.spend || b.clicks - a.clicks)

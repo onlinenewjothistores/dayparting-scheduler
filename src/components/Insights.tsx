@@ -55,38 +55,38 @@ export function Setup({ saved, onSave }: { saved: Lists; onSave: (l: Lists) => P
   )
 }
 
-export function Competitors({ keywords, searchTerms, mine }: { keywords: TermRow[]; searchTerms: TermRow[]; mine: Set<string> }) {
+export function Competitors({ keywords, searchTerms, mine, none }: { keywords: TermRow[]; searchTerms: TermRow[]; mine: Set<string>; none?: string }) {
   const other = (rows: TermRow[]) => sumBy(rows, (r) => { const a = asinIn(r.value); return a && !mine.has(a) ? a : '' })
   return (
     <>
       {!mine.size && <Notice kind="warn">Get the Products tab first, or add your ASINs in My lists. Without them your own ASINs cannot be told apart.</Notice>}
-      <Breakdown title="Other ASINs you target" first="ASIN" rows={other(keywords)} empty="None found. Get the Keywords tab first."
+      <Breakdown title="Other ASINs you target" first="ASIN" rows={other(keywords)} empty={none ?? 'None found. Get the Keywords tab first.'}
         note="How your ads did where you target these product pages. Amazon does not show what their sellers spend or sell." />
-      <Breakdown title="Other ASINs your ads showed on" first="ASIN" rows={other(searchTerms)} empty="None found. Get the Search terms tab first." />
+      <Breakdown title="Other ASINs your ads showed on" first="ASIN" rows={other(searchTerms)} empty={none ?? 'None found. Get the Search terms tab first.'} />
     </>
   )
 }
 
-export function Brands({ searchTerms, tags }: { searchTerms: TermRow[]; tags: Tags }) {
+export function Brands({ searchTerms, tags, none }: { searchTerms: TermRow[]; tags: Tags; none?: string }) {
   const type = (r: TermRow) => brandIn(r.value, tags.own) ? 'Your brand' : brandIn(r.value, tags.competitors) ? 'Competitor brands' : 'No brand in the words'
   return (
     <>
       {!tags.own.length && !tags.competitors.length && <Notice kind="warn">Add brand names in My lists first.</Notice>}
-      <Breakdown title="What shoppers typed, by brand type" first="Type" rows={sumBy(searchTerms, type)} empty="Get the Search terms tab first." />
+      <Breakdown title="What shoppers typed, by brand type" first="Type" rows={sumBy(searchTerms, type)} empty={none ?? 'Get the Search terms tab first.'} />
       <Breakdown title="By brand name" first="Brand" rows={sumBy(searchTerms, (r) => brandIn(r.value, tags.own) || brandIn(r.value, tags.competitors))}
         label={(name) => <>{name} <Tag tone={tags.own.includes(name) ? 'own' : 'competitor'}>{tags.own.includes(name) ? 'Yours' : 'Competitor'}</Tag></>}
-        empty="No search term holds one of your listed brand names." />
+        empty={none ?? 'No search term holds one of your listed brand names.'} />
     </>
   )
 }
 
-export function Colours({ products, tags }: { products: TermRow[]; tags: Tags }) {
+export function Colours({ products, tags, none }: { products: TermRow[]; tags: Tags; none?: string }) {
   const colourOf = (r: TermRow) => {
     const c = tags.products.get(r.value.toUpperCase())?.colour.toLowerCase() ?? ''
     return c ? c[0].toUpperCase() + c.slice(1) : 'No colour set'
   }
   return (
-    <Breakdown title="By product colour" first="Colour" rows={sumBy(products, colourOf)} empty="Get the Products tab first."
+    <Breakdown title="By product colour" first="Colour" rows={sumBy(products, colourOf)} empty={none ?? 'Get the Products tab first.'}
       note="Colours come from My lists." label={(name) => (name === 'No colour set' ? name : <Colour name={name} />)} />
   )
 }
