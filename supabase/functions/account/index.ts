@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { withSupabase } from 'npm:@supabase/server@1'
-import { LOGIN_DOMAIN, loginProblem, twoStepDone } from '../_shared/account.ts'
+import { LOGIN_DOMAIN, loginProblem, passwordTooNew, twoStepDone } from '../_shared/account.ts'
 
 // Changes the signed-in user's own username or password, after checking the current password.
 // Passwords are never logged or returned.
@@ -20,12 +20,21 @@ export default {
       if (error || !me.user?.email) throw error ?? new Error('no user')
       const problem = loginProblem(username, password, current, me.user.email.split('@')[0])
       if (problem) return fail(problem)
+      if (password && passwordTooNew(me.user.app_metadata?.password_changed_at))
+        return fail('The password was changed less than 24 hours ago. Try again tomorrow.')
       // A separate client, so checking the password does not touch the admin client's session.
       const check = createClient(Deno.env.get('SUPABASE_URL')!, req.headers.get('apikey') ?? '', {
         auth: { persistSession: false, autoRefreshToken: false },
       })
       const signIn = await check.auth.signInWithPassword({ email: me.user.email, password: current })
       if (signIn.error) return fail('Current password is wrong.')
+      if (password) {
+        const used = await ctx.supabaseAdmin.rpc('password_used', { p_user_id: userId, p_password: password })
+        if (used.error) throw used.error
+        if (used.data) return fail('You have used this password before. Choose a new one.')
+        const kept = await ctx.supabaseAdmin.rpc('remember_password', { p_user_id: userId, p_password: current })
+        if (kept.error) throw kept.error
+      }
 
       const { error: updateError } = await ctx.supabaseAdmin.auth.admin.updateUserById(userId, {
         ...(username ? { email: `${username}@${LOGIN_DOMAIN}`, email_confirm: true } : {}),
@@ -33,6 +42,10 @@ export default {
         ...(password ? { password, app_metadata: { password_changed_at: new Date().toISOString() } } : {}),
       })
       if (updateError) return fail(updateError.message)
+      if (password) {
+        const kept = await ctx.supabaseAdmin.rpc('remember_password', { p_user_id: userId, p_password: password })
+        if (kept.error) console.error('new password not added to history') // the change itself worked
+      }
       return Response.json({ ok: true })
     } catch {
       console.error('account change failed') // no details: the request holds passwords

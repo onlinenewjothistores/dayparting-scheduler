@@ -8,6 +8,12 @@ export function passwordExpired(changedAt: unknown, now = Date.now()): boolean {
   return !(now - at < PASSWORD_DAYS * 864e5)
 }
 
+/** True within a day of the last change: a password may not be changed twice in 24 hours. */
+export function passwordTooNew(changedAt: unknown, now = Date.now()): boolean {
+  const at = typeof changedAt === 'string' ? Date.parse(changedAt) : NaN
+  return now - at < 864e5
+}
+
 /** What is wrong with a requested login change, or '' when it is fine. */
 export function loginProblem(username: string, password: string, currentPassword: string, ownName = ''): string {
   if (!currentPassword) return 'Enter your current password.'
