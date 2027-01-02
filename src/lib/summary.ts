@@ -48,17 +48,18 @@ export function slotReport(rows: ReportRow[], rulesFor: (campaign: string) => Sc
     b.date.localeCompare(a.date) || a.campaign.localeCompare(b.campaign) || a.order - b.order)
 }
 
-/** Spend and clicks of each campaign by name. Today stays null until a report holds today. Sample rows are left out. */
-export function spentBy(rows: { campaign_name: string; date: string; spend: number; clicks: number; orders: number; sales: number; is_sample?: boolean }[], today: string) {
-  const out = new Map<string, { total: number; clicks: number; orders: number; sales: number; today: { spend: number; clicks: number } | null }>()
+/** Spend and clicks of each campaign by name. Today and yesterday stay null when no row holds that day. Sample rows are left out. */
+export function spentBy(rows: { campaign_name: string; date: string; spend: number; clicks: number; orders: number; sales: number; is_sample?: boolean }[], today: string, yesterday = '') {
+  const out = new Map<string, { total: number; clicks: number; orders: number; sales: number; today: { spend: number; clicks: number } | null; yesterday: { spend: number; clicks: number; orders: number } | null }>()
   for (const r of rows) {
     if (r.is_sample) continue
-    const s = out.get(r.campaign_name) ?? { total: 0, clicks: 0, orders: 0, sales: 0, today: null }
+    const s = out.get(r.campaign_name) ?? { total: 0, clicks: 0, orders: 0, sales: 0, today: null, yesterday: null }
     s.orders += r.orders
     s.sales += r.sales
     s.total += r.spend
     s.clicks += r.clicks
     if (r.date === today) s.today = { spend: (s.today?.spend ?? 0) + r.spend, clicks: (s.today?.clicks ?? 0) + r.clicks }
+    if (r.date === yesterday) s.yesterday = { spend: (s.yesterday?.spend ?? 0) + r.spend, clicks: (s.yesterday?.clicks ?? 0) + r.clicks, orders: (s.yesterday?.orders ?? 0) + r.orders }
     out.set(r.campaign_name, s)
   }
   return out

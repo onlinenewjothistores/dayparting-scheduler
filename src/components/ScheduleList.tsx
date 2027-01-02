@@ -42,7 +42,8 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
     return () => clearInterval(timer)
   }, [])
   const at = sync.data?.synced_at ? new Date(sync.data.synced_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''
-  const spent = spentBy(report.data ?? [], today())
+  const yesterday = addDays(today(), -1)
+  const spent = spentBy(report.data ?? [], today(), yesterday)
   const lastDay = (report.data ?? []).filter((r) => !r.is_sample).reduce((d, r) => (r.date > d ? r.date : d), '')
   // Saved with your sign-in. ACOS above it means the ads cost more than the profit.
   const [margin, setMargin] = useState('')
@@ -177,6 +178,10 @@ export default function ScheduleList({ schedules, campaigns, statusOf, busy, onO
                     <dd className="font-bold">{report.loading ? '…' : money ? `${inr(money.total)} · ${money.clicks.toLocaleString('en-IN')} clicks` : 'No data'}</dd>
                     {money && <dd className={`text-xs font-bold ${loss ? 'text-[#c40000]' : 'text-slate-600'}`}>
                       {cost === null ? 'No ad sales' : `ACOS ${cost}%`} · {money.orders} orders{loss ? ' · above your margin' : ''}</dd>}
+                    {/* A report that reaches yesterday and has no row for this campaign means it spent nothing. */}
+                    {money && <dd className="text-xs text-slate-500">Yesterday: {money.yesterday
+                      ? `${inr(money.yesterday.spend)} · ${money.yesterday.clicks.toLocaleString('en-IN')} clicks · ${money.yesterday.orders} orders`
+                      : lastDay >= yesterday ? `${inr(0)} · 0 clicks` : 'not in yet'}</dd>}
                     {money && <dd className="text-xs text-slate-500">Today: {money.today === null ? 'not in yet' : `${inr(money.today.spend)} · ${money.today.clicks.toLocaleString('en-IN')} clicks`}</dd>}
                   </div>
                 </dl>
