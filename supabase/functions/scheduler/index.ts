@@ -1,5 +1,6 @@
 import { withSupabase } from 'npm:@supabase/server@1'
 import { runSync } from '../_shared/autoSync.ts'
+import { runTerms } from '../_shared/autoTerms.ts'
 import { holdStep, runLive, startDue, startTrials } from '../_shared/liveStore.ts'
 import { runSchedules } from '../_shared/runner.ts'
 import { supabaseStore } from '../_shared/store.ts'
@@ -66,6 +67,8 @@ export default {
         await db.from('scheduler_runs').update({ ...result, finished_at: new Date().toISOString() }).eq('bucket', bucket)
         // After the bids, so a slow report never delays them. Its problems are kept in report_sync.
         await runSync(db).catch((e) => console.error('report sync failed:', (e as Error).message ?? e))
+        // Last of all: the once-a-day keyword, search term and product reports.
+        await runTerms(db).catch((e) => console.error('daily term reports failed:', (e as Error).message ?? e))
         return Response.json(result)
       } catch (e) {
         await db.from('scheduler_runs').update({ error: String((e as Error).message ?? e) }).eq('bucket', bucket)
