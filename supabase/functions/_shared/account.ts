@@ -29,5 +29,9 @@ export function loginProblem(username: string, password: string, currentPassword
   return ''
 }
 
-/** True when this login also passed the authenticator code. */
-export const twoStepDone = (claims: object | null | undefined) => (claims as { aal?: string } | null | undefined)?.aal === 'aal2'
+/** Two-step login is switched off. To bring it back: set this to true, run 016 again, deploy the functions and upload the website. */
+export const TWO_STEP: boolean = false
+
+/** True when this login may go on: it passed the authenticator code, or no code is asked for. */
+export const twoStepDone = (claims: object | null | undefined, required = TWO_STEP) =>
+  !required || (claims as { aal?: string } | null | undefined)?.aal === 'aal2'

@@ -4,8 +4,11 @@ import { expect, it } from 'vitest'
 import { twoStepDone } from '../supabase/functions/_shared/account.ts'
 
 it('counts only a login that passed the code', () => {
-  expect(twoStepDone({ aal: 'aal2' })).toBe(true)
-  for (const claims of [{ aal: 'aal1' }, {}, null, undefined]) expect(twoStepDone(claims)).toBe(false)
+  expect(twoStepDone({ aal: 'aal2' }, true)).toBe(true)
+  for (const claims of [{ aal: 'aal1' }, {}, null, undefined]) {
+    expect(twoStepDone(claims, true)).toBe(false)
+    expect(twoStepDone(claims, false)).toBe(true)
+  }
 })
 
 it('hides every table until the code is entered, but not from server jobs', async () => {

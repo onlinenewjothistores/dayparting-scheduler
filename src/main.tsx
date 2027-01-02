@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { TWO_STEP } from '../supabase/functions/_shared/account.ts'
 import FreshPassword from './components/FreshPassword.tsx'
 import Layout from './components/Layout.tsx'
 import TwoStep from './components/TwoStep.tsx'
@@ -45,7 +46,7 @@ function App() {
     <BrowserRouter>
       <Routes>
         {session ? (
-          <Route element={<TwoStep key={session.user.id} token={session.access_token}><FreshPassword user={session.user}><Layout email={session.user.email ?? ''} /></FreshPassword></TwoStep>}>
+          <Route element={TWO_STEP ? <TwoStep key={session.user.id} token={session.access_token}><FreshPassword user={session.user}><Layout email={session.user.email ?? ''} /></FreshPassword></TwoStep> : <FreshPassword user={session.user}><Layout email={session.user.email ?? ''} /></FreshPassword>}>
             <Route index element={<Dashboard />} />
             <Route path="ads" element={<Ads />} />
             <Route path="schedule" element={<Schedule />} />
